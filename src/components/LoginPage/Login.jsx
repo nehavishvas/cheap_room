@@ -6,6 +6,7 @@ import Header from "../Header";
 import Footer from "../Footer";
 import FooterCopyRight from "../FooterCopyRight";
 import { API_ENDPOINTS } from "../../utils/apiConfig";
+import { setCookie } from "../../utils/cookieUtils";
 
 const Login = () => {
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
@@ -37,25 +38,47 @@ const Login = () => {
     try {
       setLoading(true);
 
-      // Detect if it's email or phone
+      // Detect if it's email or phone and send default language: 1 (English) & role: "customer"
       const isEmail = identifier.includes("@");
       const loginData = isEmail
-        ? { email: identifier, password }
-        : { phone: identifier, password };
+        ? { email: identifier, password, language: 1, role: "customer" }
+        : { phone: identifier, password, language: 1, role: "customer" };
 
       const { data } = await axios.post(URL, loginData);
 
-      if (!data?.success || !data?.user) {
+      const user = data?.user || data?.data;
+      const token = data?.token || user?.token;
+
+      if (!data?.success || (!user && !token)) {
         throw new Error(data?.message || "Login failed");
       }
 
-      const { token, user } = data;
+      const userId = user?.id || user?._id || "";
+      const userName = user?.name || "";
+      const userEmail = user?.email || "";
+      const userImage = user?.profileImage || "";
 
-      // Save user details
-      localStorage.setItem("id", user.id);
-      localStorage.setItem("token", token);
-      localStorage.setItem("name", user.name);
-      localStorage.setItem("email", user.email);
+      // Save user details in both localStorage and cookies
+      if (userId) {
+        localStorage.setItem("id", userId);
+        setCookie("id", userId, 7);
+      }
+      if (token) {
+        localStorage.setItem("token", token);
+        setCookie("token", token, 7);
+      }
+      if (userName) {
+        localStorage.setItem("name", userName);
+        setCookie("name", userName, 7);
+      }
+      if (userEmail) {
+        localStorage.setItem("email", userEmail);
+        setCookie("email", userEmail, 7);
+      }
+      if (userImage) {
+        localStorage.setItem("profileImage", userImage);
+        setCookie("profileImage", userImage, 7);
+      }
       window.dispatchEvent(new Event("authChange"));
 
       Swal.fire("Success", "Logged in successfully!", "success");

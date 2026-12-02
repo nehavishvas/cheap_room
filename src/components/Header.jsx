@@ -2,35 +2,49 @@ import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { getCookie, removeCookie } from "../utils/cookieUtils";
 
+const isValidAuthVal = (val) => Boolean(val && val !== "undefined" && val !== "null");
+
+const getAuthInfo = () => {
+  const token = getCookie("token") || localStorage.getItem("token");
+  const name = getCookie("name") || localStorage.getItem("name");
+  const id = getCookie("id") || localStorage.getItem("id");
+  const profileImage = getCookie("profileImage") || localStorage.getItem("profileImage");
+
+  const logged = isValidAuthVal(token) || isValidAuthVal(name) || isValidAuthVal(id);
+  const validName = isValidAuthVal(name) ? name : "User";
+  return {
+    isLoggedIn: logged,
+    userName: validName,
+    profileImage: isValidAuthVal(profileImage) ? profileImage : "",
+  };
+};
+
 const Header = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
   // User state - checks cookies and localStorage for authentication
-  const [isLoggedIn, setIsLoggedIn] = useState(() => {
-    return Boolean(
-      getCookie("token") || getCookie("name") || getCookie("id") ||
-      localStorage.getItem("token") || localStorage.getItem("name") || localStorage.getItem("id")
-    );
-  });
-  const [userName, setUserName] = useState(() => {
-    return getCookie("name") || localStorage.getItem("name") || "Eric Nathan Smith";
-  });
+  const [isLoggedIn, setIsLoggedIn] = useState(() => getAuthInfo().isLoggedIn);
+  const [userName, setUserName] = useState(() => getAuthInfo().userName);
+  const [userAvatar, setUserAvatar] = useState(() => getAuthInfo().profileImage);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNavCollapsed, setIsNavCollapsed] = useState(true);
   const profileRef = useRef(null);
 
+  // Language dropdown state (English / Chinese)
+  const [selectedLang, setSelectedLang] = useState(() => {
+    return localStorage.getItem("appLang") || "en";
+  });
+  const [isLangOpen, setIsLangOpen] = useState(false);
+  const langRef = useRef(null);
+
   // Sync auth state on mount and when storage / authChange fires
   useEffect(() => {
     const updateAuth = () => {
-      const storedToken = getCookie("token") || localStorage.getItem("token");
-      const storedName = getCookie("name") || localStorage.getItem("name");
-      const storedId = getCookie("id") || localStorage.getItem("id");
-      const logged = Boolean(storedToken || storedName || storedId);
-      setIsLoggedIn(logged);
-      if (storedName) {
-        setUserName(storedName);
-      }
+      const auth = getAuthInfo();
+      setIsLoggedIn(auth.isLoggedIn);
+      setUserName(auth.userName);
+      setUserAvatar(auth.profileImage);
     };
 
     updateAuth();
@@ -42,16 +56,25 @@ const Header = () => {
     };
   }, [location.pathname]);
 
-  // Close dropdown on click outside
+  // Close dropdowns on click outside
   useEffect(() => {
     const handleOutsideClick = (e) => {
       if (profileRef.current && !profileRef.current.contains(e.target)) {
         setIsProfileOpen(false);
       }
+      if (langRef.current && !langRef.current.contains(e.target)) {
+        setIsLangOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
+
+  const handleLanguageChange = (langCode) => {
+    setSelectedLang(langCode);
+    localStorage.setItem("appLang", langCode);
+    setIsLangOpen(false);
+  };
 
   const handleSignOut = () => {
     removeCookie("token");
@@ -60,11 +83,14 @@ const Header = () => {
     removeCookie("email");
     removeCookie("role");
     removeCookie("user");
+    removeCookie("profileImage");
     localStorage.removeItem("token");
     localStorage.removeItem("name");
     localStorage.removeItem("id");
     localStorage.removeItem("email");
+    localStorage.removeItem("profileImage");
     setIsLoggedIn(false);
+    setUserAvatar("");
     setIsProfileOpen(false);
     window.dispatchEvent(new Event("authChange"));
     navigate("/login");
@@ -119,8 +145,43 @@ const Header = () => {
               })}
             </ul>
 
-            {/* Right Action: Auth Buttons (when logged out) OR User Profile Menu (when logged in) */}
+            {/* Right Action: Language Switcher + Auth Buttons (when logged out) OR User Profile Menu (when logged in) */}
             <div className="header-action-area">
+              {/* Language Dropdown */}
+              <div className="header-lang-wrap" ref={langRef}>
+                <button
+                  type="button"
+                  className={`header-lang-trigger ${isLangOpen ? "active" : ""}`}
+                  onClick={() => setIsLangOpen(!isLangOpen)}
+                  aria-expanded={isLangOpen}
+                >
+                  <i className="fa-solid fa-globe" />
+                  <span>{selectedLang === "cn" ? "中文" : "English"}</span>
+                  <i className={`fa-solid fa-chevron-down user-chevron ${isLangOpen ? "rotate" : ""}`} />
+                </button>
+
+                {isLangOpen && (
+                  <div className="header-lang-dropdown shadow-lg">
+                    <button
+                      type="button"
+                      className={`header-lang-option ${selectedLang === "en" ? "active" : ""}`}
+                      onClick={() => handleLanguageChange("en")}
+                    >
+                      <span>English</span>
+                      {selectedLang === "en" && <i className="fa-solid fa-check" />}
+                    </button>
+                    <button
+                      type="button"
+                      className={`header-lang-option ${selectedLang === "cn" ? "active" : ""}`}
+                      onClick={() => handleLanguageChange("cn")}
+                    >
+                      <span>中文 (Chinese)</span>
+                      {selectedLang === "cn" && <i className="fa-solid fa-check" />}
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {!isLoggedIn ? (
                 <div className="header-auth-buttons">
                   <Link to="/login" className="btn-header-signin">
@@ -140,13 +201,19 @@ const Header = () => {
                   >
                     <div className="user-avatar-wrap">
                       <img
-                        src="assets/images/user-img/UserIMG.jpg"
+                        src={
+                          userAvatar ||
+                          `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                            userName
+                          )}&background=20b2aa&color=fff`
+                        }
                         alt={userName}
                         className="user-avatar"
                         onError={(e) => {
                           e.target.onerror = null;
-                          e.target.src =
-                            "https://ui-avatars.com/api/?name=Eric+Nathan+Smith&background=20b2aa&color=fff";
+                          e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                            userName
+                          )}&background=20b2aa&color=fff`;
                         }}
                       />
                     </div>

@@ -6,6 +6,7 @@ import Header from "../Header";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import Swal from "sweetalert2";
+import { API_ENDPOINTS } from "../../utils/apiConfig";
 
 const Signup = () => {
     
@@ -35,7 +36,7 @@ const Signup = () => {
     const confirmPasswordIconClass = isConfirmPasswordVisible ? 'fa-eye-slash' : 'fa-eye';
 
     const navigate  =  useNavigate();
-    const URL = "http://192.168.1.51:5050/api/userAuth/register";
+    const URL = API_ENDPOINTS.REGISTER;
 
     const [formData, setFormData] = useState({
         name: "",

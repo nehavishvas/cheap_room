@@ -1,0 +1,141 @@
+import axios from "axios";
+import { API_BASE_URL } from "./apiConfig";
+
+export { API_BASE_URL };
+
+/**
+ * Fetch public guesthouses list with search, filter, sort, pagination & language params
+ */
+export const getGuestHouses = async (params = {}) => {
+  const queryParams = {
+    lang: params.lang || "en",
+    page: params.page || 1,
+    limit: params.limit || 10,
+  };
+
+  if (params.destination && params.destination.trim()) {
+    queryParams.destination = params.destination.trim();
+  }
+  if (params.checkIn) {
+    queryParams.checkIn = params.checkIn;
+  }
+  if (params.checkOut) {
+    queryParams.checkOut = params.checkOut;
+  }
+  if (params.rooms) {
+    queryParams.rooms = params.rooms;
+  }
+  if (params.adults !== undefined && params.adults !== null) {
+    queryParams.adults = params.adults;
+  }
+  if (params.children !== undefined && params.children !== null) {
+    queryParams.children = params.children;
+  }
+  if (params.guests) {
+    queryParams.guests = params.guests;
+  }
+  if (params.minPrice !== undefined && params.minPrice !== null && params.minPrice > 0) {
+    queryParams.minPrice = params.minPrice;
+  }
+  if (params.maxPrice !== undefined && params.maxPrice !== null) {
+    queryParams.maxPrice = params.maxPrice;
+  }
+  if (params.sort) {
+    queryParams.sort = params.sort;
+  }
+
+  const response = await axios.get(`${API_BASE_URL}/api/public/guesthouses`, {
+    params: queryParams,
+  });
+
+  return response.data;
+};
+
+/**
+ * Fetch single guesthouse details by ID with language query param
+ */
+export const getGuestHouseDetails = async (id, lang = "en") => {
+  const response = await axios.get(`${API_BASE_URL}/api/public/guesthouses/${id}`, {
+    params: { lang },
+  });
+
+  return response.data;
+};
+
+/**
+ * Fetch filter options (atolls) with language query param
+ */
+export const getFilterOptions = async (lang = "en") => {
+  const response = await axios.get(`${API_BASE_URL}/api/public/filter-options`, {
+    params: { lang },
+  });
+
+  return response.data;
+};
+
+/**
+ * Fetch islands for a selected atoll by atollId and language query param
+ */
+export const getIslandsByAtoll = async (atollId, lang = "en") => {
+  const response = await axios.get(`${API_BASE_URL}/api/public/islands`, {
+    params: { lang, atollId },
+  });
+
+  return response.data;
+};
+
+/**
+ * Toggle (add or remove) a guesthouse in logged-in customer's favorites
+ */
+export const toggleFavoriteGuestHouse = async (guesthouseId, token) => {
+  const response = await axios.post(
+    `${API_BASE_URL}/api/customer/favorites/add`,
+    { guesthouseId },
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  return response.data;
+};
+
+/**
+ * Fetch customer reviews, averageRating & ratingDistribution for a specific guesthouse
+ */
+export const getGuestHouseReviews = async (guestHouseId, token = "") => {
+  const headers = {
+    "Content-Type": "application/json",
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await axios.post(
+    `${API_BASE_URL}/api/customer/reviews/list`,
+    { guestHouseId },
+    { headers }
+  );
+
+  return response.data;
+};
+
+/**
+ * Fetch logged-in customer's favorite guesthouses list
+ */
+export const getFavoritesList = async (token) => {
+  const response = await axios.post(
+    `${API_BASE_URL}/api/customer/favorites/list`,
+    {},
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  return response.data;
+};

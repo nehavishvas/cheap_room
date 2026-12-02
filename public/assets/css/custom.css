@@ -1,4 +1,53 @@
 /* ========================================================
+   Local Font Setup (Optional - if hosting .otf / .ttf files inside public/assets/fonts/)
+   Uncomment below if you place the 6 client font files into public/assets/fonts/
+   ======================================================== */
+/*
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter-Regular.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter-Medium.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter-SemiBold.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/Inter-Bold.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Lora";
+  src: url("../fonts/Lora-Variable.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Lora";
+  src: url("../fonts/Lora-Italic-Variable.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: italic;
+  font-display: swap;
+}
+*/
+
+/* ========================================================
    Cheap Rooms MV - Theme Variables & Core Brand Palette
    Lagoon Ink: #10312F | Sunset Orange: #F29E4C | Coral Sand: #F6F1E8
    ======================================================== */
@@ -12,6 +61,11 @@
   --color-coral-sand: #F6F1E8;
   --color-coral-border: #e8dece;
   --color-coral-dark: #eee6d8;
+
+  /* Typography Variables (Global across all current & future pages) */
+  --font-primary: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: "Lora", Georgia, serif;
+  --bs-body-font-family: var(--font-primary);
 }
 
 .text-teal, .text-lagoon { color: #10312F !important; }
@@ -21,49 +75,71 @@
 .bg-coral-sand { background-color: #F6F1E8 !important; }
 .border-sunset { border-color: #F29E4C !important; }
 .border-lagoon { border-color: #10312F !important; }
-
-@import url("https://fonts.googleapis.com/css2?family=Rubik:ital,wght@0,300..900;1,300..900&display=swap");
+.font-inter { font-family: var(--font-primary) !important; }
+.font-lora { font-family: var(--font-heading) !important; }
 
 /*reset css start here*/
 
+html,
 body {
-color: #666666;
-font-size: 16px;
-font-weight: 500;
-font-family: "Rubik", sans-serif;
+  color: #666666;
+  font-size: 16px;
+  font-weight: 400;
+  font-family: var(--font-primary);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-primary);
 }
 
 h1 {
-font-size:60px; 
-font-weight:700; 
+  font-family: var(--font-heading);
+  font-size: 60px;
+  font-weight: 700;
 }
 
 h2 {
-font-size:30px; 
-font-weight:500; 
-text-transform:capitalize;
+  font-family: var(--font-heading);
+  font-size: 30px;
+  font-weight: 600;
+  text-transform: capitalize;
 }
 
+h1, h2 {
+  margin: 0px;
+  color: #202124;
+  font-family: var(--font-heading);
+}
 
-h1,h2,h3,h4,h5,h6 {
-margin:0px; 
-color:#202124;
-font-weight:500;
+h3, h4, h5, h6 {
+  margin: 0px;
+  color: #202124;
+  font-family: var(--font-primary);
+  font-weight: 600;
 }
 
 h5 {
-color: #10312F;
-margin-bottom: 5px;
+  color: #10312F;
+  margin-bottom: 5px;
 }
 
-
 p {
-margin:0px;
-padding:0px;
-font-size:16px;
-color: #202124; 
-font-weight:450;
-letter-spacing: 0.3px;
+  margin: 0px;
+  padding: 0px;
+  font-size: 16px;
+  color: #202124;
+  font-family: var(--font-primary);
+  font-weight: 400;
+  letter-spacing: 0.2px;
+}
+
+blockquote,
+.font-editorial {
+  font-family: var(--font-heading);
+  font-style: italic;
 }
 
 a {
@@ -8532,4 +8608,281 @@ text-align:center;
   background: #e08b38;
   box-shadow: 0 6px 18px rgba(242, 158, 76, 0.4);
   transform: translateY(-1px);
+}
+
+/* ========================================================
+   Guesthouse API Integration: Room Slider & Dynamic Fields
+   ======================================================== */
+.card-availability-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #10312F;
+  background: rgba(16, 49, 47, 0.08);
+  padding: 3px 10px;
+  border-radius: 20px;
+}
+
+.room-card-photo-wrap {
+  min-height: 230px;
+  overflow: hidden;
+}
+
+.room-card-slider-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(16, 49, 47, 0.78);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 3;
+  transition: background 0.2s ease;
+}
+
+.room-card-slider-btn:hover {
+  background: #F29E4C;
+}
+
+.room-card-slider-btn.prev {
+  left: 10px;
+}
+
+.room-card-slider-btn.next {
+  right: 10px;
+}
+
+.room-photo-counter {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 12px;
+  z-index: 3;
+}
+
+.room-photo-dots {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  z-index: 3;
+}
+
+.room-photo-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+}
+
+.room-photo-dot.active {
+  background: #F29E4C;
+  transform: scale(1.2);
+}
+
+.room-description-text {
+  font-size: 13.5px;
+  color: #475569;
+  margin: 8px 0 10px;
+  line-height: 1.5;
+}
+
+.room-rates-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.room-rate-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #10312F;
+  background: #F6F1E8;
+  border: 1px solid #e8dece;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.dynamic-facilities-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.dynamic-facility-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #1e293b;
+}
+
+.dynamic-facility-pill i {
+  color: #10312F;
+  font-size: 15px;
+}
+
+.atoll-preview-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  background: #F6F1E8;
+  border: 1px solid #e8dece;
+  border-radius: 12px;
+}
+
+.atoll-preview-img {
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+/* Header Language Dropdown */
+.header-lang-wrap {
+  position: relative;
+}
+
+.header-lang-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 50px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #10312F;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+
+.header-lang-trigger:hover,
+.header-lang-trigger.active {
+  border-color: #F29E4C;
+  background: #fbfdfd;
+}
+
+.header-lang-trigger .fa-globe {
+  color: #F29E4C;
+}
+
+.header-lang-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 170px;
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  padding: 6px;
+  z-index: 1050;
+}
+
+.header-lang-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #1e293b;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.header-lang-option:hover {
+  background: #F6F1E8;
+  color: #10312F;
+}
+
+.header-lang-option.active {
+  background: rgba(242, 158, 76, 0.14);
+  color: #10312F;
+  font-weight: 600;
+}
+
+.header-lang-option .fa-check {
+  color: #F29E4C;
+  font-size: 13px;
+}
+
+/* Atoll & Island Filter Status Badges */
+.filter-status-row {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.filter-left-label {
+  display: inline-flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-status-badge {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+  padding: 2px 8px;
+  border-radius: 20px;
+  flex-shrink: 0;
+  letter-spacing: 0.2px;
+}
+
+.filter-status-badge.active {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border: 1px solid rgba(22, 163, 74, 0.25);
+}
+
+.filter-status-badge.inactive {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+  border: 1px solid rgba(220, 38, 38, 0.25);
+}
+
+.filter-helper-msg {
+  font-size: 13px;
+  color: #64748b;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
 }

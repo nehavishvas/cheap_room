@@ -1,0 +1,617 @@
+/* Atoll & Island Filter Status Badges (bundled by Vite for instant HMR) */
+.filter-status-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  width: 100% !important;
+}
+
+.filter-left-label {
+  display: inline-flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-status-badge {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+  padding: 2px 9px;
+  border-radius: 20px;
+  flex-shrink: 0;
+  line-height: 1.4;
+  letter-spacing: 0.2px;
+}
+
+.filter-status-badge.active {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+  border: 1px solid rgba(22, 163, 74, 0.3);
+}
+
+.filter-status-badge.inactive {
+  background: rgba(220, 38, 38, 0.14);
+  color: #b91c1c;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+}
+
+.filter-helper-msg {
+  font-size: 13px;
+  color: #64748b;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+}
+
+/* Forgot Password 3-Step Stepper & 6-Digit OTP Input Boxes */
+.forgot-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+  padding: 12px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  font-family: var(--font-primary, "Inter", sans-serif);
+}
+
+.forgot-step-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.forgot-step-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #64748b;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.forgot-step-item.active .forgot-step-circle {
+  background: #F29E4C;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(242, 158, 76, 0.35);
+}
+
+.forgot-step-item.done .forgot-step-circle {
+  background: #10312F;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.forgot-step-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.forgot-step-item.active .forgot-step-label,
+.forgot-step-item.done .forgot-step-label {
+  color: #10312F;
+}
+
+.forgot-step-line {
+  flex: 1;
+  height: 2px;
+  background: #e2e8f0;
+  margin: 0 10px;
+  border-radius: 2px;
+  transition: background 0.2s ease;
+}
+
+.forgot-step-line.done {
+  background: #10312F;
+}
+
+.otp-boxes-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px;
+}
+
+.otp-digit-input {
+  width: 100%;
+  height: 50px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  font-family: var(--font-primary, "Inter", sans-serif);
+  color: #10312F;
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.otp-digit-input:focus {
+  background: #ffffff;
+  border-color: #F29E4C;
+  box-shadow: 0 0 0 3px rgba(242, 158, 76, 0.2);
+}
+
+@media (max-width: 480px) {
+  .forgot-step-label {
+    display: none;
+  }
+
+  .otp-boxes-row {
+    gap: 6px;
+  }
+
+  .otp-digit-input {
+    height: 44px;
+    font-size: 18px;
+  }
+}
+
+/* MyAccount Personal Details Header + Read-Only Role & Status Chips */
+.profile-details-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.profile-meta-chips {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 50px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  user-select: none;
+}
+
+.profile-meta-chip.role {
+  background: #F6F1E8;
+  color: #10312F;
+  border: 1px solid #e8dece;
+}
+
+.profile-meta-chip.role i {
+  color: #F29E4C;
+  font-size: 12px;
+}
+
+.profile-meta-chip.status-active {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border: 1px solid rgba(22, 163, 74, 0.25);
+}
+
+.profile-meta-chip.status-inactive {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+  border: 1px solid rgba(220, 38, 38, 0.25);
+}
+
+.chip-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Add Review & Rating Button & Modal */
+.btn-add-review-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: 50px;
+  border: none;
+  background: #F29E4C;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(242, 158, 76, 0.25);
+  transition: all 0.2s ease;
+}
+
+.btn-add-review-trigger:hover {
+  background: #e08b38;
+  transform: translateY(-1px);
+}
+
+.review-modal-card {
+  border-radius: 18px !important;
+  border: 1px solid #e2e8f0 !important;
+  overflow: hidden;
+}
+
+.review-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 20px 24px 16px;
+  background: #F6F1E8;
+  border-bottom: 1px solid #e8dece;
+}
+
+.review-modal-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.review-modal-close-btn:hover {
+  background: #10312F;
+  color: #ffffff;
+  border-color: #10312F;
+}
+
+.review-gh-search-wrap {
+  position: relative;
+}
+
+.review-gh-search-wrap i {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.review-gh-search-input {
+  padding-left: 38px !important;
+}
+
+.review-gh-list-box {
+  max-height: 170px;
+  overflow-y: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.review-gh-option-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+  color: #1e293b;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.review-gh-option-btn:hover {
+  background: #f8fafc;
+}
+
+.review-gh-option-btn.selected {
+  background: rgba(242, 158, 76, 0.16);
+  color: #10312F;
+  font-weight: 600;
+}
+
+.review-gh-option-btn.selected i {
+  color: #F29E4C;
+}
+
+.review-star-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-star-btn {
+  border: none;
+  background: transparent;
+  padding: 2px;
+  font-size: 24px;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.review-star-btn.active {
+  color: #f59e0b;
+}
+
+.review-star-btn:hover {
+  transform: scale(1.12);
+}
+
+.review-rating-text {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #10312F;
+  margin-left: 6px;
+}
+
+.review-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 16px 24px 20px;
+  border-top: 1px solid #f1f5f9;
+}
+
+/* Custom Theme Tooltip Chip on Heart Icon Hover */
+.guesthouse-fav-btn {
+  position: relative;
+}
+
+.wishlist-tooltip-chip {
+  position: absolute;
+  background: #10312F;
+  color: #ffffff;
+  font-family: var(--font-primary, "Inter", sans-serif);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 5px 11px;
+  border-radius: 50px;
+  border: 1px solid rgba(242, 158, 76, 0.45);
+  box-shadow: 0 6px 16px rgba(16, 49, 47, 0.25);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+  z-index: 20;
+}
+
+.wishlist-tooltip-chip.left {
+  right: calc(100% + 9px);
+  top: 50%;
+  transform: translateY(-50%) translateX(4px);
+}
+
+.wishlist-tooltip-chip.top {
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+}
+
+.card-wishlist-btn:hover .wishlist-tooltip-chip.left {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%) translateX(0);
+}
+
+.guesthouse-fav-btn:hover .wishlist-tooltip-chip.top {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* MyAccount Wishlist Cards */
+.wishlist-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.wishlist-profile-card:hover {
+  border-color: #F29E4C;
+  box-shadow: 0 6px 18px rgba(242, 158, 76, 0.14);
+  transform: translateY(-1px);
+}
+
+.wishlist-profile-img-wrap {
+  width: 88px;
+  height: 74px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f1f5f9;
+}
+
+.wishlist-profile-img-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wishlist-profile-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.wishlist-profile-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #10312F;
+  margin: 0 0 6px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wishlist-profile-price {
+  font-size: 16px;
+  font-weight: 700;
+  color: #F29E4C;
+}
+
+.wishlist-profile-price span {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+/* MyAccount Booking History Cards, Eye Button & Pagination */
+.booking-history-card {
+  border-radius: 14px !important;
+  border-color: #e2e8f0 !important;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.booking-history-card:hover {
+  border-color: #f29e4c !important;
+  box-shadow: 0 6px 18px rgba(16, 49, 47, 0.06);
+}
+
+.booking-history-thumb {
+  width: 100%;
+  height: 105px;
+  object-fit: cover;
+  border-radius: 10px;
+  background: #f1f5f9;
+}
+
+.booking-eye-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid #e2e8f0;
+  background: #F6F1E8;
+  color: #10312F;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.booking-eye-btn:hover {
+  background: #F29E4C;
+  border-color: #F29E4C;
+  color: #ffffff;
+}
+
+.booking-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.booking-page-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.booking-page-btn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.booking-page-btn:hover:not(:disabled) {
+  border-color: #F29E4C;
+  color: #F29E4C;
+}
+
+.booking-page-btn.active {
+  background: #F29E4C;
+  border-color: #F29E4C;
+  color: #ffffff;
+}
+
+.booking-page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.booking-detail-hero {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.booking-detail-hero img {
+  width: 88px;
+  height: 76px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.booking-detail-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.booking-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+  padding: 6px 0;
+  border-bottom: 1px dashed #f1f5f9;
+}
+
+.booking-detail-row:last-child {
+  border-bottom: none;
+}
