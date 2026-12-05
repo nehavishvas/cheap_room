@@ -23,7 +23,7 @@ export const API_ENDPOINTS = {
   CHANGE_PASSWORD: getApiUrl("/api/userAuth/change-password"),
   ADD_REVIEW: getApiUrl("/api/customer/reviews/add"),
   MY_REVIEWS: getApiUrl("/api/customer/reviews/my-reviews"),
-  GUESTHOUSE_REVIEWS: getApiUrl("/api/customer/reviews/list"),
+  GUESTHOUSE_REVIEWS: getApiUrl("/api/public/reviews/list"),
   TOGGLE_FAVORITE: getApiUrl("/api/customer/favorites/add"),
   FAVORITES_LIST: getApiUrl("/api/customer/favorites/list"),
   BOOKINGS_LIST: getApiUrl("/api/customer/bookings/list"),

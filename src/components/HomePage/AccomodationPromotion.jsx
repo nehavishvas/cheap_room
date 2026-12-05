@@ -1,6 +1,7 @@
 import React from "react";
 import Slider from "react-slick";
 import { Link } from "react-router-dom";
+import { useLanguage } from "../../context/LanguageContext";
 
 import "slick-carousel/slick/slick.css";
 
@@ -57,29 +58,40 @@ const PROMOTIONS = [
   }
 ];
 
-const SlickArrowLeft = ({ currentSlide, slideCount, ...props }) => (
-  <button
-    {...props}
-    className="promo-slick-nav prev"
-    aria-label="Previous Offer"
-    type="button"
-  >
-    <i className="fa-solid fa-chevron-left" />
-  </button>
-);
+const SlickArrowLeft = (props) => {
+  const buttonProps = { ...props };
+  delete buttonProps.currentSlide;
+  delete buttonProps.slideCount;
+  return (
+    <button
+      {...buttonProps}
+      className="promo-slick-nav prev"
+      aria-label="Previous Offer"
+      type="button"
+    >
+      <i className="fa-solid fa-chevron-left" />
+    </button>
+  );
+};
 
-const SlickArrowRight = ({ currentSlide, slideCount, ...props }) => (
-  <button
-    {...props}
-    className="promo-slick-nav next"
-    aria-label="Next Offer"
-    type="button"
-  >
-    <i className="fa-solid fa-chevron-right" />
-  </button>
-);
+const SlickArrowRight = (props) => {
+  const buttonProps = { ...props };
+  delete buttonProps.currentSlide;
+  delete buttonProps.slideCount;
+  return (
+    <button
+      {...buttonProps}
+      className="promo-slick-nav next"
+      aria-label="Next Offer"
+      type="button"
+    >
+      <i className="fa-solid fa-chevron-right" />
+    </button>
+  );
+};
 
 const AccommodationPromotions = () => {
+  const { t } = useLanguage();
   const settings = {
     dots: true,
     infinite: true,
@@ -115,13 +127,13 @@ const AccommodationPromotions = () => {
         {/* Section Heading */}
         <div className="section-center-header text-center">
           <div className="section-badge-pill">
-            <i className="fa-solid fa-tag" /> Exclusive Deals &amp; Discounts
+            <i className="fa-solid fa-tag" /> {t("exclusiveDeals")}
           </div>
           <h2 className="section-main-heading">
-            Offers for Your Next Stay
+            {t("offersNextStay")}
           </h2>
           <p className="section-subtitle">
-            Take advantage of limited-time seasonal discounts, early bird rates, and special island packages designed for unforgettable stays.
+            {t("offersNextStaySub")}
           </p>
         </div>
 
@@ -146,7 +158,7 @@ const AccommodationPromotions = () => {
 
                     <div className="promo-code-row">
                       <div className="promo-coupon-box">
-                        <small>PROMO CODE</small>
+                        <small>{t("promoCodeLabel")}</small>
                         <strong>{offer.code}</strong>
                       </div>
                       <span className="promo-validity-text">{offer.validity}</span>
@@ -154,7 +166,7 @@ const AccommodationPromotions = () => {
 
                     <div className="promo-card-footer">
                       <Link to="/room-list" className="btn-claim-offer">
-                        <span>Claim Offer</span>
+                        <span>{t("claimOffer")}</span>
                         <i className="fa-solid fa-arrow-right" />
                       </Link>
                     </div>

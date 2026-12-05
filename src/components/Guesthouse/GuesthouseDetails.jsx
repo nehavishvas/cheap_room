@@ -10,6 +10,7 @@ import {
   toggleFavoriteGuestHouse,
   getGuestHouseReviews,
 } from "../../api/guesthouseApi";
+import { useLanguage } from "../../context/LanguageContext";
 
 // Simple Room Photo Slider Component for multiple room images
 const RoomPhotoSlider = ({ photos, primaryPhoto, roomNo, title }) => {
@@ -106,7 +107,7 @@ const GuesthouseDetails = () => {
   const [guesthouse, setGuesthouse] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [lang] = useState("en"); // Prepared for future en/cn header switcher
+  const { lang, t } = useLanguage();
 
   const [activeTab, setActiveTab] = useState("Rooms");
   const [galleryMode, setGalleryMode] = useState("mosaic");
@@ -179,18 +180,14 @@ const GuesthouseDetails = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guesthouseId, lang]);
 
-  // Fetch guesthouse reviews from dedicated reviews API
+  // Fetch guesthouse reviews from public reviews API (no token required)
   const fetchGuesthouseReviews = async () => {
     if (!guesthouseId) return;
-
-    const rawToken = getCookie("token") || localStorage.getItem("token");
-    const validToken =
-      rawToken && rawToken !== "undefined" && rawToken !== "null" ? rawToken : "";
 
     try {
       setReviewsLoading(true);
       setReviewsError("");
-      const res = await getGuestHouseReviews(guesthouseId, validToken);
+      const res = await getGuestHouseReviews(guesthouseId, lang);
 
       if (res?.success) {
         const list = Array.isArray(res.reviews) ? res.reviews : [];
@@ -228,7 +225,7 @@ const GuesthouseDetails = () => {
   useEffect(() => {
     fetchGuesthouseReviews();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guesthouseId]);
+  }, [guesthouseId, lang]);
 
   // Helper: Merge & deduplicate facilities + amenities
   const getCombinedFacilities = (facilitiesArr = [], amenitiesArr = []) => {
@@ -368,8 +365,8 @@ const GuesthouseDetails = () => {
               <div className="spinner-border text-warning mb-3" role="status">
                 <span className="visually-hidden">Loading...</span>
               </div>
-              <h3>Loading Guesthouse Details...</h3>
-              <p>Fetching rooms, facilities, and pricing information.</p>
+              <h3>{t("loadingDetails")}</h3>
+              <p>{t("loadingDetailsSub")}</p>
             </div>
           </div>
         </section>
@@ -408,16 +405,16 @@ const GuesthouseDetails = () => {
               <div className="empty-state-icon-circle">
                 <i className="fa-solid fa-triangle-exclamation" />
               </div>
-              <h3>Unable to Load Guesthouse</h3>
+              <h3>{t("unableLoadGuesthouse")}</h3>
               <p>{error || "Guesthouse details could not be found."}</p>
               <div className="d-flex justify-content-center gap-3 mt-3">
                 {guesthouseId && (
                   <button type="button" className="btn-reset" onClick={fetchDetails}>
-                    <i className="fa-solid fa-rotate-right me-1" /> Try Again
+                    <i className="fa-solid fa-rotate-right me-1" /> {t("tryAgain")}
                   </button>
                 )}
                 <Link to="/room-list" className="btn-reset text-decoration-none">
-                  <i className="fa-solid fa-arrow-left me-1" /> Back to Guesthouse List
+                  <i className="fa-solid fa-arrow-left me-1" /> {t("backToList")}
                 </Link>
               </div>
             </div>
@@ -430,7 +427,7 @@ const GuesthouseDetails = () => {
   }
 
   // Derived values from API response
-  const title = guesthouse.name || guesthouse.name_en || "Guesthouse";
+  const title = guesthouse.name || "Guesthouse";
   const propertyTypeName =
     typeof guesthouse.propertyType?.name === "object"
       ? guesthouse.propertyType?.name?.en
@@ -501,8 +498,6 @@ const GuesthouseDetails = () => {
     setSliderIndex((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
   };
 
-  const cleanPhone = (guesthouse.contactNumber || "").replace(/\D/g, "");
-
   return (
     <>
       <Header />
@@ -513,16 +508,16 @@ const GuesthouseDetails = () => {
             <div className="row">
               <div className="col-xl-12 col-lg-12 col-md-12">
                 <div className="breadcrumbs-main-content">
-                  <h2>Guesthouse Details</h2>
+                  <h2>{t("guesthouseDetails")}</h2>
                   <ul>
                     <li>
-                      <Link to="/">Home</Link>
+                      <Link to="/">{t("navHome")}</Link>
                     </li>
                     <li>
                       <i className="fas fa-angle-right" />
                     </li>
                     <li>
-                      <Link to="/room-list">Guesthouses</Link>
+                      <Link to="/room-list">{t("guesthouses")}</Link>
                     </li>
                     <li>
                       <i className="fas fa-angle-right" />
@@ -563,12 +558,12 @@ const GuesthouseDetails = () => {
                     className={`guesthouse-action-btn guesthouse-fav-btn ${isWishlist ? "active" : ""}`}
                     onClick={handleToggleFavorite}
                     disabled={favoriteLoading}
-                    aria-label={isWishlist ? "Remove from favorites" : "Add to favorites"}
+                    aria-label={isWishlist ? t("removeFromFavorites") : t("addToFavorites")}
                   >
                     <i className={isWishlist ? "fa-solid fa-heart" : "fa-regular fa-heart"} />
-                    {isWishlist ? "Saved" : "Save"}
+                    {isWishlist ? (lang === "cn" ? "已收藏" : "Saved") : (lang === "cn" ? "收藏" : "Save")}
                     <span className="wishlist-tooltip-chip top">
-                      {isWishlist ? "Remove from favorites" : "Add to favorites"}
+                      {isWishlist ? t("removeFromFavorites") : t("addToFavorites")}
                     </span>
                   </button>
                   <button
@@ -578,7 +573,7 @@ const GuesthouseDetails = () => {
                     title="Share this property"
                   >
                     <i className="fa-solid fa-share-nodes" />
-                    {copiedLink ? "Link Copied!" : "Share"}
+                    {copiedLink ? t("copied") : t("share")}
                   </button>
                 </div>
               </div>
@@ -619,7 +614,7 @@ const GuesthouseDetails = () => {
                 <div className="guesthouse-gallery-tabs-bar">
                   <div className="d-flex align-items-center gap-2">
                     <span className="fw-bold text-dark fs-6">
-                      <i className="fa-solid fa-images text-teal me-2" /> Property Photos (
+                      <i className="fa-solid fa-images text-teal me-2" /> {t("propertyPhotos")} (
                       {galleryImages.length})
                     </span>
                   </div>
@@ -629,14 +624,14 @@ const GuesthouseDetails = () => {
                       className={`gallery-view-btn ${galleryMode === "mosaic" ? "active" : ""}`}
                       onClick={() => setGalleryMode("mosaic")}
                     >
-                      <i className="fa-solid fa-grip" /> Grid View
+                      <i className="fa-solid fa-grip" /> {t("mosaicView")}
                     </button>
                     <button
                       type="button"
                       className={`gallery-view-btn ${galleryMode === "slider" ? "active" : ""}`}
                       onClick={() => setGalleryMode("slider")}
                     >
-                      <i className="fa-solid fa-film" /> Slideshow
+                      <i className="fa-solid fa-film" /> {t("sliderView")}
                     </button>
                   </div>
                 </div>
@@ -762,11 +757,15 @@ const GuesthouseDetails = () => {
                       {tab === "Rules" && <i className="fa-solid fa-shield-halved" />}
                       {tab === "Reviews" && <i className="fa-solid fa-star" />}
                       {tab === "Rooms"
-                        ? `Rooms (${roomsList.length})`
+                        ? `${t("tabRooms")} (${roomsList.length})`
+                        : tab === "Facilities"
+                        ? t("tabFacilities")
+                        : tab === "Location"
+                        ? t("tabLocation")
                         : tab === "Rules"
-                        ? "Property Rules"
+                        ? t("tabRules")
                         : tab === "Reviews"
-                        ? `Reviews (${reviewsTabCount})`
+                        ? `${t("tabReviews")} (${reviewsTabCount})`
                         : tab}
                     </button>
                   ))}
@@ -777,12 +776,12 @@ const GuesthouseDetails = () => {
                   <div className="guesthouse-tab-card">
                     <div className="tab-section-header">
                       <h3>
-                        <i className="fa-solid fa-bed" /> Available Rooms ({roomsList.length})
+                        <i className="fa-solid fa-bed" /> {t("availableRooms")} ({roomsList.length})
                       </h3>
                     </div>
 
                     {roomsList.length === 0 ? (
-                      <p className="text-muted mb-0">No rooms available for this guesthouse.</p>
+                      <p className="text-muted mb-0">{t("noRoomsAvailable")}</p>
                     ) : (
                       <div className="rooms-list-container">
                         {roomsList.map((room) => {
@@ -862,17 +861,17 @@ const GuesthouseDetails = () => {
                                   <div className="room-pricing-box">
                                     <h5>
                                       ${Number(room.pricePerNight || 0).toLocaleString()}{" "}
-                                      <span>/ night</span>
+                                      <span>{t("perNight")}</span>
                                     </h5>
                                     <div className="room-rates-pills">
                                       {room.priceWeekly !== undefined && (
                                         <span className="room-rate-chip">
-                                          Weekly: ${Number(room.priceWeekly).toLocaleString()}
+                                          {t("weekly")}: ${Number(room.priceWeekly).toLocaleString()}
                                         </span>
                                       )}
                                       {room.priceMonthly !== undefined && (
                                         <span className="room-rate-chip">
-                                          Monthly: ${Number(room.priceMonthly).toLocaleString()}
+                                          {t("monthly")}: ${Number(room.priceMonthly).toLocaleString()}
                                         </span>
                                       )}
                                     </div>
@@ -886,10 +885,10 @@ const GuesthouseDetails = () => {
                                     >
                                       {isSelected ? (
                                         <>
-                                          <i className="fa-solid fa-check me-1" /> Selected Room
+                                          <i className="fa-solid fa-check me-1" /> {t("selectedRoom")}
                                         </>
                                       ) : (
-                                        "Select This Room"
+                                        t("selectThisRoom")
                                       )}
                                     </button>
                                   </div>
@@ -948,7 +947,7 @@ const GuesthouseDetails = () => {
                             />
                           )}
                           <div>
-                            <small className="text-muted d-block">Atoll &amp; Island</small>
+                            <small className="text-muted d-block">{t("atollAndIsland")}</small>
                             <h5 className="mb-1 fw-bold">
                               {[guesthouse.atoll.name, guesthouse.island?.name]
                                 .filter(Boolean)
@@ -966,7 +965,7 @@ const GuesthouseDetails = () => {
                           <div className="location-meta-box">
                             <i className="fa-solid fa-water" />
                             <div>
-                              <h6>Atoll</h6>
+                              <h6>{t("atoll")}</h6>
                               <p>{guesthouse.atoll.name}</p>
                             </div>
                           </div>
@@ -975,7 +974,7 @@ const GuesthouseDetails = () => {
                           <div className="location-meta-box">
                             <i className="fa-solid fa-umbrella-beach" />
                             <div>
-                              <h6>Island</h6>
+                              <h6>{t("island")}</h6>
                               <p>{guesthouse.island.name}</p>
                             </div>
                           </div>
@@ -984,17 +983,8 @@ const GuesthouseDetails = () => {
                           <div className="location-meta-box">
                             <i className="fa-solid fa-location-dot" />
                             <div>
-                              <h6>Address</h6>
+                              <h6>{t("address")}</h6>
                               <p>{guesthouse.address}</p>
-                            </div>
-                          </div>
-                        )}
-                        {guesthouse.contactNumber && (
-                          <div className="location-meta-box">
-                            <i className="fa-solid fa-phone" />
-                            <div>
-                              <h6>Contact Number</h6>
-                              <p>{guesthouse.contactNumber}</p>
                             </div>
                           </div>
                         )}
@@ -1346,36 +1336,6 @@ const GuesthouseDetails = () => {
                       </button>
                     </form>
                   </div>
-
-                  {/* Property Contact Box using API contactNumber */}
-                  {guesthouse.contactNumber && (
-                    <div className="guesthouse-host-card">
-                      <div className="host-card-top">
-                        <div className="host-card-details">
-                          <h5>{title} Contact</h5>
-                          <p>
-                            <i className="fa-solid fa-phone me-1 text-teal" />{" "}
-                            {guesthouse.contactNumber}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="d-flex flex-column gap-2 mt-2">
-                        <a href={`tel:${guesthouse.contactNumber}`} className="btn-whatsapp-host">
-                          <i className="fa-solid fa-phone" /> Call Property ({guesthouse.contactNumber})
-                        </a>
-                        {cleanPhone && (
-                          <a
-                            href={`https://wa.me/${cleanPhone}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn-whatsapp-host"
-                          >
-                            <i className="fa-brands fa-whatsapp fs-5" /> Chat on WhatsApp
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
             </div>

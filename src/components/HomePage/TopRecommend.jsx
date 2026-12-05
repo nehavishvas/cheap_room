@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useLanguage } from '../../context/LanguageContext';
 
 const ALL_ROOMS = [
   {
@@ -103,7 +104,7 @@ const ATOLL_TABS = [
   "Addu Atoll"
 ];
 
-const RoomCard = ({ room }) => {
+const RoomCard = ({ room, t }) => {
   const [isLiked, setIsLiked] = useState(false);
 
   return (
@@ -131,7 +132,7 @@ const RoomCard = ({ room }) => {
           {/* Price Tag */}
           <div className="room-card-price-tag">
             <span className="price-amount">{room.price}</span>
-            <small className="price-unit">/ night</small>
+            <small className="price-unit">{t("perNight")}</small>
             {room.originalPrice && (
               <span className="price-original">{room.originalPrice}</span>
             )}
@@ -145,7 +146,7 @@ const RoomCard = ({ room }) => {
             <div className="room-rating-wrap">
               <i className="fa-solid fa-star" />
               <strong>{room.rating}</strong>
-              <small>({room.reviews} reviews)</small>
+              <small>({room.reviews} {t("reviewsWord")})</small>
             </div>
             <span className="room-location-text">
               <i className="fa-solid fa-location-dot" /> {room.location.split(',')[0]}
@@ -169,17 +170,17 @@ const RoomCard = ({ room }) => {
               <i className="fa-solid fa-bath" /> {room.baths}
             </span>
             <span className="amenity-pill">
-              <i className="fa-solid fa-wifi" /> Free WiFi
+              <i className="fa-solid fa-wifi" /> {t("freeWifi")}
             </span>
           </div>
 
           {/* Action Buttons */}
           <div className="room-card-actions">
             <Link to="/room-list" className="btn-room-action outline">
-              View Details
+              {t("viewDetails")}
             </Link>
             <Link to="/room-list" className="btn-room-action primary">
-              Book Now
+              {t("bookNow")}
             </Link>
           </div>
         </div>
@@ -189,6 +190,7 @@ const RoomCard = ({ room }) => {
 };
 
 const RoomRecommendation = () => {
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState("All Recommended");
 
   const filteredRooms = activeTab === "All Recommended"
@@ -201,13 +203,13 @@ const RoomRecommendation = () => {
         {/* Section Header */}
         <div className="section-center-header text-center">
           <div className="section-badge-pill">
-            <i className="fa-solid fa-award" /> Handpicked Island Stays
+            <i className="fa-solid fa-award" /> {t("handpickedStays")}
           </div>
           <h2 className="section-main-heading">
-            Rooms Recommended For You
+            {t("roomsRecommendedTitle")}
           </h2>
           <p className="section-subtitle">
-            Explore top-rated rooms, beachfront cottages, and overwater villas rated highest for comfort, cleanliness, and value.
+            {t("roomsRecommendedSubtitle")}
           </p>
         </div>
 
@@ -221,7 +223,7 @@ const RoomRecommendation = () => {
                 className={`rooms-tab-pill ${activeTab === tab ? "active" : ""}`}
                 onClick={() => setActiveTab(tab)}
               >
-                {tab}
+                {tab === "All Recommended" ? t("allRecommended") : tab}
               </button>
             ))}
           </div>
@@ -230,14 +232,14 @@ const RoomRecommendation = () => {
         {/* Rooms Grid */}
         <div className="row g-4">
           {filteredRooms.map((room) => (
-            <RoomCard key={room.id} room={room} />
+            <RoomCard key={room.id} room={room} t={t} />
           ))}
         </div>
 
         {/* Bottom CTA Button */}
         <div className="text-center mt-5">
           <Link to="/room-list" className="btn-view-all-rooms">
-            <span>Explore All 250+ Island Rooms</span>
+            <span>{t("exploreAllRooms")}</span>
             <i className="fa-solid fa-arrow-right" />
           </Link>
         </div>

@@ -8,8 +8,10 @@ import Swal from "sweetalert2";
 import { API_ENDPOINTS } from "../../utils/apiConfig";
 import { getCookie, setCookie, removeCookie } from "../../utils/cookieUtils";
 import { getGuestHouses } from "../../api/guesthouseApi";
+import { useLanguage } from "../../context/LanguageContext";
 
 const MyAccount = () => {
+  const { lang, t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const fileInputRef = useRef(null);
@@ -129,6 +131,7 @@ const MyAccount = () => {
         API_ENDPOINTS.PROFILE,
         {},
         {
+          params: { lang },
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json"
@@ -162,7 +165,7 @@ const MyAccount = () => {
     } finally {
       setProfileLoading(false);
     }
-  }, [navigate]);
+  }, [navigate, lang]);
 
   useEffect(() => {
     fetchMyProfile();
@@ -179,6 +182,7 @@ const MyAccount = () => {
         API_ENDPOINTS.MY_REVIEWS,
         {},
         {
+          params: { lang },
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json"
@@ -202,7 +206,7 @@ const MyAccount = () => {
     } finally {
       setReviewsLoading(false);
     }
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     if (activeTab === "reviews") {
@@ -221,6 +225,7 @@ const MyAccount = () => {
         API_ENDPOINTS.FAVORITES_LIST,
         {},
         {
+          params: { lang },
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json"
@@ -239,7 +244,7 @@ const MyAccount = () => {
     } finally {
       setWishlistLoading(false);
     }
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     if (activeTab === "wishlist") {
@@ -266,6 +271,7 @@ const MyAccount = () => {
           params: {
             page: pageNum,
             limit: 5,
+            lang,
           },
           headers: {
             Authorization: `Bearer ${token}`,
@@ -303,7 +309,7 @@ const MyAccount = () => {
     } finally {
       setBookingsLoading(false);
     }
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     if (activeTab === "history") {
@@ -327,6 +333,7 @@ const MyAccount = () => {
         API_ENDPOINTS.BOOKING_DETAILS,
         { bookingId },
         {
+          params: { lang },
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
@@ -652,7 +659,6 @@ const MyAccount = () => {
 
     try {
       setLoadingGuestHouses(true);
-      const lang = localStorage.getItem("appLang") === "cn" ? "cn" : "en";
       const res = await getGuestHouses({ lang, page: 1, limit: 100 });
       if (res?.success && Array.isArray(res.data)) {
         setGuestHouseOptions(res.data);
@@ -734,7 +740,7 @@ const MyAccount = () => {
   };
 
   const filteredGuestHouses = guestHouseOptions.filter((gh) => {
-    const ghName = (gh.name || gh.name_en || "").toLowerCase();
+    const ghName = (gh.name || "").toLowerCase();
     return ghName.includes(guestHouseSearch.toLowerCase().trim());
   });
 
@@ -752,15 +758,15 @@ const MyAccount = () => {
           <div className="row">
             <div className="col-xl-12 col-lg-12 col-md-12">
               <div className="breadcrumbs-main-content">
-                <h2>My Account</h2>
+                <h2>{t("myAccount")}</h2>
                 <ul>
                   <li>
-                    <Link to="/">Home</Link>
+                    <Link to="/">{t("navHome")}</Link>
                   </li>
                   <li>
                     <i className="fas fa-angle-right" />
                   </li>
-                  <li>My Account</li>
+                  <li>{t("myAccount")}</li>
                 </ul>
               </div>
             </div>
@@ -793,7 +799,7 @@ const MyAccount = () => {
                       title="Upload new photo"
                     >
                       <i className={`fa-solid ${uploadingImage ? "fa-spinner fa-spin" : "fa-camera"}`} />{" "}
-                      {uploadingImage ? "..." : "Add"}
+                      {uploadingImage ? "..." : t("addPhoto")}
                     </label>
                     <input
                       type="file"
@@ -819,7 +825,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-user" />
                       </span>
-                      My Profile
+                      {t("myProfile")}
                     </button>
                   </li>
 
@@ -832,7 +838,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-heart" />
                       </span>
-                      Wishlist
+                      {t("wishlist")}
                     </button>
                   </li>
 
@@ -845,7 +851,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-wallet" />
                       </span>
-                      Wallet
+                      {t("wallet")}
                     </button>
                   </li>
 
@@ -858,7 +864,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-comments" />
                       </span>
-                      Reviews
+                      {t("reviews")}
                     </button>
                   </li>
 
@@ -871,7 +877,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-bell" />
                       </span>
-                      Notification
+                      {t("notification")}
                     </button>
                   </li>
 
@@ -884,7 +890,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-briefcase" />
                       </span>
-                      Booking History
+                      {t("bookingHistory")}
                     </button>
                   </li>
 
@@ -897,7 +903,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-lock" />
                       </span>
-                      Change Password
+                      {t("changePassword")}
                     </button>
                   </li>
 
@@ -910,7 +916,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-shield-halved" />
                       </span>
-                      Report A Problem
+                      {t("reportProblem")}
                     </button>
                   </li>
 
@@ -923,7 +929,7 @@ const MyAccount = () => {
                       <span className="profile-nav-icon">
                         <i className="fa-solid fa-power-off" />
                       </span>
-                      Sign Out
+                      {t("signOut")}
                     </button>
                   </li>
                 </ul>
@@ -937,7 +943,7 @@ const MyAccount = () => {
                 {activeTab === "profile" && (
                   <>
                     <div className="profile-details-header-row">
-                      <h3 className="profile-card-title mb-0 border-0 pb-0">Personal Details</h3>
+                      <h3 className="profile-card-title mb-0 border-0 pb-0">{t("personalDetails")}</h3>
                       {(formData.role || formData.status) && (
                         <div className="profile-meta-chips">
                           {formData.role && (
@@ -972,7 +978,7 @@ const MyAccount = () => {
                       <form onSubmit={handleSaveProfile}>
                         <div className="row">
                           <div className="col-md-6 profile-form-group">
-                            <label className="profile-form-label">Full Name</label>
+                            <label className="profile-form-label">{t("fullName")}</label>
                             <input
                               type="text"
                               name="name"
@@ -985,7 +991,7 @@ const MyAccount = () => {
                           </div>
 
                           <div className="col-md-6 profile-form-group">
-                            <label className="profile-form-label">Email Address</label>
+                            <label className="profile-form-label">{t("emailAddress")}</label>
                             <input
                               type="email"
                               name="email"
@@ -1000,7 +1006,7 @@ const MyAccount = () => {
 
                         <div className="row">
                           <div className="col-md-6 profile-form-group">
-                            <label className="profile-form-label">Phone Number</label>
+                            <label className="profile-form-label">{t("phoneNumber")}</label>
                             <input
                               type="tel"
                               name="phone"
@@ -1014,7 +1020,7 @@ const MyAccount = () => {
                           </div>
 
                           <div className="col-md-6 profile-form-group">
-                            <label className="profile-form-label">Address</label>
+                            <label className="profile-form-label">{t("cityAddress")}</label>
                             <input
                               type="text"
                               name="address"
@@ -1032,7 +1038,7 @@ const MyAccount = () => {
                             className="btn-profile-save"
                             disabled={savingProfile}
                           >
-                            {savingProfile ? "Saving..." : "Save"}
+                            {savingProfile ? t("saving") : t("save")}
                           </button>
                         </div>
                       </form>
@@ -1087,13 +1093,13 @@ const MyAccount = () => {
                 {activeTab === "reviews" && (
                   <>
                     <div className="profile-details-header-row">
-                      <h3 className="profile-card-title mb-0 border-0 pb-0">My Reviews</h3>
+                      <h3 className="profile-card-title mb-0 border-0 pb-0">{t("myReviews")}</h3>
                       <button
                         type="button"
                         className="btn-add-review-trigger"
                         onClick={handleOpenReviewModal}
                       >
-                        <i className="fa-solid fa-plus" /> Add Review &amp; Rating
+                        <i className="fa-solid fa-plus" /> {t("addReviewRating")}
                       </button>
                     </div>
 
@@ -1102,14 +1108,14 @@ const MyAccount = () => {
                         <div className="spinner-border text-warning mb-2" role="status">
                           <span className="visually-hidden">Loading...</span>
                         </div>
-                        <p className="text-muted mb-0">Loading your reviews...</p>
+                        <p className="text-muted mb-0">{t("loadingYourReviews")}</p>
                       </div>
                     ) : myReviews.length === 0 ? (
                       <div className="text-center p-4 bg-light rounded-3">
                         <i className="fa-regular fa-star fs-2 text-muted mb-2 d-block" />
-                        <h6 className="fw-bold mb-1">No Reviews Yet</h6>
+                        <h6 className="fw-bold mb-1">{t("noReviewsYet")}</h6>
                         <p className="text-muted small mb-0">
-                          Click &quot;Add Review &amp; Rating&quot; above to rate a guesthouse.
+                          {t("noReviewsYetSub")}
                         </p>
                       </div>
                     ) : (
@@ -1124,11 +1130,7 @@ const MyAccount = () => {
                           const revId = rev.reviewId || rev.id || rev._id;
                           const ghName = rev.guesthouse?.name || "Guesthouse";
                           const ratingNum = Number(rev.rating || 0);
-                          const appLang = localStorage.getItem("appLang") === "cn" ? "cn" : "en";
-                          const commentText =
-                            (appLang === "cn" ? rev.comment_cn : rev.comment_en) ||
-                            rev.comment ||
-                            "";
+                          const commentText = rev.comment || "";
 
                           return (
                             <div className="card border p-3 mb-3" key={revId}>
@@ -1162,20 +1164,20 @@ const MyAccount = () => {
                 {/* TAB: Wishlist */}
                 {activeTab === "wishlist" && (
                   <>
-                    <h3 className="profile-card-title">My Wishlist</h3>
+                    <h3 className="profile-card-title">{t("myWishlist")}</h3>
                     {wishlistLoading ? (
                       <div className="text-center py-5">
                         <div className="spinner-border text-warning mb-2" role="status">
                           <span className="visually-hidden">Loading...</span>
                         </div>
-                        <p className="text-muted mb-0">Loading your wishlist...</p>
+                        <p className="text-muted mb-0">{t("loadingWishlist")}</p>
                       </div>
                     ) : wishlistItems.length === 0 ? (
                       <div className="text-center p-4 bg-light rounded-3">
                         <i className="fa-regular fa-heart fs-2 text-muted mb-2 d-block" />
-                        <h6 className="fw-bold mb-1">Your Wishlist is Empty</h6>
+                        <h6 className="fw-bold mb-1">{t("emptyWishlist")}</h6>
                         <p className="text-muted small mb-0">
-                          Tap the heart icon on any guesthouse to save it here.
+                          {t("emptyWishlistSub")}
                         </p>
                       </div>
                     ) : (
@@ -1202,7 +1204,7 @@ const MyAccount = () => {
                                   <h6 className="wishlist-profile-name">{item.name}</h6>
                                   <div className="wishlist-profile-price">
                                     ${Number(item.price || 0).toLocaleString()}
-                                    <span> / night</span>
+                                    <span> {t("perNight")}</span>
                                   </div>
                                 </div>
                               </Link>
@@ -1244,7 +1246,7 @@ const MyAccount = () => {
                   <>
                     <div className="profile-details-header-row">
                       <h3 className="profile-card-title mb-0 border-0 pb-0">
-                        Booking History
+                        {t("bookingHistory")}
                         {bookingPagination.totalItems > 0 && (
                           <span className="text-muted fs-6 fw-normal ms-2">
                             ({bookingPagination.totalItems})
@@ -1260,12 +1262,12 @@ const MyAccount = () => {
                           setBookingPage(1);
                         }}
                       >
-                        <option value="all">All Status</option>
-                        <option value="pending">Pending</option>
-                        <option value="confirmed">Confirmed</option>
-                        <option value="completed">Completed</option>
-                        <option value="cancelled">Cancelled</option>
-                        <option value="refunded">Refunded</option>
+                        <option value="all">{t("allStatus")}</option>
+                        <option value="pending">{t("statusPending")}</option>
+                        <option value="confirmed">{t("statusConfirmed")}</option>
+                        <option value="completed">{t("statusCompleted")}</option>
+                        <option value="cancelled">{t("statusCancelled")}</option>
+                        <option value="refunded">{t("statusRefunded")}</option>
                       </select>
                     </div>
 
@@ -1274,20 +1276,20 @@ const MyAccount = () => {
                         <div className="spinner-border text-warning mb-2" role="status">
                           <span className="visually-hidden">Loading...</span>
                         </div>
-                        <p className="text-muted mb-0">Loading booking history...</p>
+                        <p className="text-muted mb-0">{t("loadingBookings")}</p>
                       </div>
                     ) : bookingsError ? (
                       <div className="text-center p-4 bg-light rounded-3">
                         <i className="fa-regular fa-circle-exclamation fs-2 text-muted mb-2 d-block" />
-                        <h6 className="fw-bold mb-1">Unable to Load Bookings</h6>
+                        <h6 className="fw-bold mb-1">{t("unableLoadBookings")}</h6>
                         <p className="text-muted small mb-0">{bookingsError}</p>
                       </div>
                     ) : bookings.length === 0 ? (
                       <div className="text-center p-4 bg-light rounded-3">
                         <i className="fa-regular fa-calendar-xmark fs-2 text-muted mb-2 d-block" />
-                        <h6 className="fw-bold mb-1">No Bookings Found</h6>
+                        <h6 className="fw-bold mb-1">{t("noBookingsFound")}</h6>
                         <p className="text-muted small mb-0">
-                          You have no bookings matching this filter yet.
+                          {t("noBookingsFoundSub")}
                         </p>
                       </div>
                     ) : (
@@ -1431,10 +1433,10 @@ const MyAccount = () => {
                 {/* TAB 6: Change Password */}
                 {activeTab === "password" && (
                   <>
-                    <h3 className="profile-card-title">Change Password</h3>
+                    <h3 className="profile-card-title">{t("changePassword")}</h3>
                     <form onSubmit={handleSavePassword}>
                       <div className="profile-form-group">
-                        <label className="profile-form-label">Current Password</label>
+                        <label className="profile-form-label">{t("currentPassword")}</label>
                         <input
                           type="password"
                           name="oldPassword"
@@ -1447,7 +1449,7 @@ const MyAccount = () => {
                       </div>
                       <div className="row">
                         <div className="col-md-6 profile-form-group">
-                          <label className="profile-form-label">New Password</label>
+                          <label className="profile-form-label">{t("newPassword")}</label>
                           <input
                             type="password"
                             name="newPassword"
@@ -1460,7 +1462,7 @@ const MyAccount = () => {
                           />
                         </div>
                         <div className="col-md-6 profile-form-group">
-                          <label className="profile-form-label">Confirm New Password</label>
+                          <label className="profile-form-label">{t("confirmNewPassword")}</label>
                           <input
                             type="password"
                             name="confirmPassword"
@@ -1479,7 +1481,7 @@ const MyAccount = () => {
                           className="btn-profile-save"
                           disabled={savingPassword}
                         >
-                          {savingPassword ? "Updating..." : "Update Password"}
+                          {savingPassword ? t("updating") : t("updatePassword")}
                         </button>
                       </div>
                     </form>
@@ -1489,7 +1491,7 @@ const MyAccount = () => {
                 {/* TAB 7: Report A Problem */}
                 {activeTab === "report" && (
                   <>
-                    <h3 className="profile-card-title">Report A Problem</h3>
+                    <h3 className="profile-card-title">{t("reportProblem")}</h3>
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -1502,7 +1504,7 @@ const MyAccount = () => {
                       }}
                     >
                       <div className="profile-form-group">
-                        <label className="profile-form-label">Subject</label>
+                        <label className="profile-form-label">{t("subject")}</label>
                         <input
                           type="text"
                           className="profile-form-control"
@@ -1511,7 +1513,7 @@ const MyAccount = () => {
                         />
                       </div>
                       <div className="profile-form-group">
-                        <label className="profile-form-label">Problem Details</label>
+                        <label className="profile-form-label">{t("problemDetails")}</label>
                         <textarea
                           rows={5}
                           className="profile-form-control"
@@ -1521,7 +1523,7 @@ const MyAccount = () => {
                       </div>
                       <div className="profile-save-btn-wrapper">
                         <button type="submit" className="btn-profile-save">
-                          Submit Report
+                          {t("submitReport")}
                         </button>
                       </div>
                     </form>
@@ -1545,7 +1547,7 @@ const MyAccount = () => {
             <div className="modal-content review-modal-card">
               <div className="review-modal-header">
                 <div>
-                  <h4 className="mb-1 fw-bold">Add Review &amp; Rating</h4>
+                  <h4 className="mb-1 fw-bold">{t("addReviewRating")}</h4>
                   <p className="text-muted small mb-0">
                     Select a guesthouse and share your stay experience.
                   </p>
@@ -1564,14 +1566,14 @@ const MyAccount = () => {
                 <div className="modal-body p-4">
                   {/* Search Filter + Guesthouse Names List */}
                   <div className="profile-form-group mb-3">
-                    <label className="profile-form-label">Select Guesthouse *</label>
+                    <label className="profile-form-label">{t("selectGuesthouse")}</label>
 
                     <div className="review-gh-search-wrap mb-2">
                       <i className="fa-solid fa-magnifying-glass" />
                       <input
                         type="text"
                         className="profile-form-control review-gh-search-input"
-                        placeholder="Search guesthouse name..."
+                        placeholder={t("searchGuesthouseName")}
                         value={guestHouseSearch}
                         onChange={(e) => setGuestHouseSearch(e.target.value)}
                       />
@@ -1590,7 +1592,7 @@ const MyAccount = () => {
                       ) : (
                         filteredGuestHouses.map((gh) => {
                           const ghId = gh.id || gh._id;
-                          const ghName = gh.name || gh.name_en || "Guesthouse";
+                          const ghName = gh.name || "Guesthouse";
                           const isSelected = selectedGuestHouse.id === ghId;
                           return (
                             <button
@@ -1618,7 +1620,7 @@ const MyAccount = () => {
 
                   {/* Star Rating Field */}
                   <div className="profile-form-group mb-3">
-                    <label className="profile-form-label">Your Rating *</label>
+                    <label className="profile-form-label">{t("yourRating")}</label>
                     <div className="review-star-picker">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <button
@@ -1637,7 +1639,7 @@ const MyAccount = () => {
 
                   {/* Review Comment Field */}
                   <div className="profile-form-group mb-0">
-                    <label className="profile-form-label">Your Review *</label>
+                    <label className="profile-form-label">{t("yourReview")}</label>
                     <textarea
                       rows={4}
                       className="profile-form-control"
@@ -1656,14 +1658,14 @@ const MyAccount = () => {
                     onClick={() => setIsReviewModalOpen(false)}
                     disabled={submittingReview}
                   >
-                    Cancel
+                    {t("cancel")}
                   </button>
                   <button
                     type="submit"
                     className="btn-profile-save"
                     disabled={submittingReview}
                   >
-                    {submittingReview ? "Submitting..." : "Submit Review"}
+                    {submittingReview ? t("submitting") : t("submitReview")}
                   </button>
                 </div>
               </form>
@@ -1684,7 +1686,7 @@ const MyAccount = () => {
             <div className="modal-content review-modal-card">
               <div className="review-modal-header align-items-center">
                 <div>
-                  <h4 className="mb-0 fw-bold">Booking Details</h4>
+                  <h4 className="mb-0 fw-bold">{t("bookingDetailsTitle")}</h4>
                 </div>
                 <button
                   type="button"
@@ -1702,7 +1704,7 @@ const MyAccount = () => {
                     <div className="spinner-border text-warning mb-2" role="status">
                       <span className="visually-hidden">Loading details...</span>
                     </div>
-                    <p className="text-muted mb-0">Fetching booking details...</p>
+                    <p className="text-muted mb-0">{t("fetchingBookingDetails")}</p>
                   </div>
                 ) : bookingDetailsError ? (
                   <div className="text-center p-4 bg-light rounded-3">
@@ -1754,9 +1756,9 @@ const MyAccount = () => {
 
                     {/* Stay & Room Info */}
                     <div className="booking-detail-box">
-                      <h6 className="fw-bold mb-2">Stay &amp; Room Information</h6>
+                      <h6 className="fw-bold mb-2">{t("stayRoomInfo")}</h6>
                       <div className="booking-detail-row">
-                        <span className="text-muted">Room Type</span>
+                        <span className="text-muted">{t("roomType")}</span>
                         <span className="fw-semibold">
                           {Array.isArray(bookingDetails.roomType) && bookingDetails.roomType.length > 0
                             ? bookingDetails.roomType.join(", ")
@@ -1771,7 +1773,7 @@ const MyAccount = () => {
                       </div>
                       {bookingDetails.createdAt && (
                         <div className="booking-detail-row">
-                          <span className="text-muted">Booked On</span>
+                          <span className="text-muted">{t("bookedOn")}</span>
                           <span className="fw-semibold">{bookingDetails.createdAt}</span>
                         </div>
                       )}
@@ -1779,27 +1781,27 @@ const MyAccount = () => {
 
                     {/* Price Breakdown */}
                     <div className="booking-detail-box">
-                      <h6 className="fw-bold mb-2">Price Summary</h6>
+                      <h6 className="fw-bold mb-2">{t("priceSummary")}</h6>
                       <div className="booking-detail-row">
-                        <span className="text-muted">Room Amount</span>
+                        <span className="text-muted">{t("roomAmount")}</span>
                         <span>${Number(bookingDetails.amount || 0).toLocaleString()}</span>
                       </div>
                       <div className="booking-detail-row">
-                        <span className="text-muted">Cleaning Fee</span>
+                        <span className="text-muted">{t("cleaningFee")}</span>
                         <span>${Number(bookingDetails.cleaningFee || 0).toLocaleString()}</span>
                       </div>
                       <div className="booking-detail-row">
-                        <span className="text-muted">Tax Amount</span>
+                        <span className="text-muted">{t("taxAmount")}</span>
                         <span>${Number(bookingDetails.taxAmount || 0).toLocaleString()}</span>
                       </div>
                       {Number(bookingDetails.discount || 0) > 0 && (
                         <div className="booking-detail-row text-success">
-                          <span>Discount</span>
+                          <span>{t("discount")}</span>
                           <span>-${Number(bookingDetails.discount || 0).toLocaleString()}</span>
                         </div>
                       )}
                       <div className="booking-detail-row pt-2">
-                        <span className="fw-bold">Final Total</span>
+                        <span className="fw-bold">{t("finalTotal")}</span>
                         <span className="fw-bold fs-6" style={{ color: "#F29E4C" }}>
                           ${Number(bookingDetails.finalAmount || 0).toLocaleString()}
                         </span>
@@ -1809,7 +1811,7 @@ const MyAccount = () => {
                     {/* Payment & Customer Info */}
                     {bookingDetails.paymentDetails && (
                       <div className="booking-detail-box">
-                        <h6 className="fw-bold mb-2">Payment &amp; Guest Details</h6>
+                        <h6 className="fw-bold mb-2">{t("paymentGuestDetails")}</h6>
                         <div className="d-flex align-items-center gap-3 mb-2 pb-2 border-bottom">
                           <img
                             src={
@@ -1844,13 +1846,13 @@ const MyAccount = () => {
                           </div>
                         </div>
                         <div className="booking-detail-row">
-                          <span className="text-muted">Payment Method</span>
+                          <span className="text-muted">{t("paymentMethod")}</span>
                           <span className="fw-semibold">
                             {bookingDetails.paymentDetails.paymentMethod || "-"}
                           </span>
                         </div>
                         <div className="booking-detail-row">
-                          <span className="text-muted">Payment Status</span>
+                          <span className="text-muted">{t("paymentStatus")}</span>
                           <span
                             className={`badge ${getBookingBadgeClass(
                               bookingDetails.paymentDetails.paymentStatus
@@ -1861,7 +1863,7 @@ const MyAccount = () => {
                         </div>
                         {bookingDetails.paymentDetails.paymentDate && (
                           <div className="booking-detail-row">
-                            <span className="text-muted">Payment Date</span>
+                            <span className="text-muted">{t("paymentDate")}</span>
                             <span className="fw-semibold">
                               {bookingDetails.paymentDetails.paymentDate}
                             </span>
@@ -1879,7 +1881,7 @@ const MyAccount = () => {
                   className="btn-profile-save"
                   onClick={() => setIsBookingModalOpen(false)}
                 >
-                  Close
+                  {t("close")}
                 </button>
               </div>
             </div>

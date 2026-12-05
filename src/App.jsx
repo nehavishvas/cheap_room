@@ -15,12 +15,13 @@ import FAQ from './components/CMS pages/FAQ';
 import PrivacyPolicy from './components/CMS pages/PrivacyPolicy';
 import TermAndConditions from './components/CMS pages/TermAndConditions';
 import MyAccount from './components/UserProfile/MyAccount';
+import { LanguageProvider } from './context/LanguageContext';
 
 function App() {
 
   console.log("24-11-26, 11:15")
   return (
-    <>
+    <LanguageProvider>
       <BrowserRouter>
         <Routes>
           <Route path='/' element={<Home />} />
@@ -44,7 +45,7 @@ function App() {
           <Route path='/notifications' element={<MyAccount />} />
         </Routes>
       </BrowserRouter>
-    </>
+    </LanguageProvider>
   )
 }
 

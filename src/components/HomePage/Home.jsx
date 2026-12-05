@@ -2,7 +2,6 @@ import React from "react";
 import Header from "../Header";
 import FooterCopyRight from "../FooterCopyRight";
 import Footer from "../Footer";
-import AboutSection from "./AboutSection";
 import HeroSection from "./HeroSection";
 import RoomRecommendation from "./TopRecommend";
 import AccommodationPromotions from "./AccomodationPromotion";
@@ -13,7 +12,6 @@ const Home = () => {
         <>
             <Header />
             <HeroSection />
-            <AboutSection />
             <RoomRecommendation />
             <AccommodationPromotions />
             <TopDestinations />

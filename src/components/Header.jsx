@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { getCookie, removeCookie } from "../utils/cookieUtils";
+import { useLanguage } from "../context/LanguageContext";
 
 const isValidAuthVal = (val) => Boolean(val && val !== "undefined" && val !== "null");
 
@@ -31,10 +32,8 @@ const Header = () => {
   const [isNavCollapsed, setIsNavCollapsed] = useState(true);
   const profileRef = useRef(null);
 
-  // Language dropdown state (English / Chinese)
-  const [selectedLang, setSelectedLang] = useState(() => {
-    return localStorage.getItem("appLang") || "en";
-  });
+  // Global language state (English / Chinese)
+  const { lang: selectedLang, setLanguage, t } = useLanguage();
   const [isLangOpen, setIsLangOpen] = useState(false);
   const langRef = useRef(null);
 
@@ -71,8 +70,7 @@ const Header = () => {
   }, []);
 
   const handleLanguageChange = (langCode) => {
-    setSelectedLang(langCode);
-    localStorage.setItem("appLang", langCode);
+    setLanguage(langCode);
     setIsLangOpen(false);
   };
 
@@ -97,10 +95,10 @@ const Header = () => {
   };
 
   const navLinks = [
-    { path: "/", label: "Home" },
-    { path: "/about-us", label: "About Us" },
-    { path: "/room-list", label: "Guesthouse" },
-    { path: "/contact-us", label: "Contact Us" },
+    { path: "/", label: t("navHome") },
+    { path: "/about-us", label: t("navAbout") },
+    { path: "/room-list", label: t("navGuesthouse") },
+    { path: "/contact-us", label: t("navContact") },
   ];
 
   return (
@@ -185,10 +183,10 @@ const Header = () => {
               {!isLoggedIn ? (
                 <div className="header-auth-buttons">
                   <Link to="/login" className="btn-header-signin">
-                    Sign In
+                    {t("signIn")}
                   </Link>
                   <Link to="/signup" className="btn-header-signup">
-                    Sign Up
+                    {t("signUp")}
                   </Link>
                 </div>
               ) : (
@@ -225,7 +223,7 @@ const Header = () => {
                   {isProfileOpen && (
                     <div className="header-profile-dropdown shadow-lg animate-dropdown">
                       <div className="dropdown-user-greeting">
-                        <small>Signed in as</small>
+                        <small>{t("signedInAs")}</small>
                         <h6>{userName}</h6>
                       </div>
                       <div className="dropdown-menu-list">
@@ -237,7 +235,7 @@ const Header = () => {
                           <span className="dropdown-item-icon">
                             <i className="fa-solid fa-user" />
                           </span>
-                          <span className="dropdown-item-title">My Account</span>
+                          <span className="dropdown-item-title">{t("myAccount")}</span>
                         </Link>
 
                         <Link
@@ -248,7 +246,7 @@ const Header = () => {
                           <span className="dropdown-item-icon">
                             <i className="fa-solid fa-wallet" />
                           </span>
-                          <span className="dropdown-item-title">Wallet</span>
+                          <span className="dropdown-item-title">{t("wallet")}</span>
                         </Link>
 
                         <Link
@@ -259,7 +257,7 @@ const Header = () => {
                           <span className="dropdown-item-icon">
                             <i className="fa-solid fa-briefcase" />
                           </span>
-                          <span className="dropdown-item-title">Booking History</span>
+                          <span className="dropdown-item-title">{t("bookingHistory")}</span>
                         </Link>
 
                         <Link
@@ -270,7 +268,7 @@ const Header = () => {
                           <span className="dropdown-item-icon">
                             <i className="fa-solid fa-comments" />
                           </span>
-                          <span className="dropdown-item-title">Reviews</span>
+                          <span className="dropdown-item-title">{t("reviews")}</span>
                         </Link>
 
                         <Link
@@ -281,7 +279,7 @@ const Header = () => {
                           <span className="dropdown-item-icon">
                             <i className="fa-solid fa-bell" />
                           </span>
-                          <span className="dropdown-item-title">Notification</span>
+                          <span className="dropdown-item-title">{t("notification")}</span>
                         </Link>
 
                         <button
@@ -292,7 +290,7 @@ const Header = () => {
                           <span className="dropdown-item-icon">
                             <i className="fa-solid fa-power-off" />
                           </span>
-                          <span className="dropdown-item-title">Sign Out</span>
+                          <span className="dropdown-item-title">{t("signOut")}</span>
                         </button>
                       </div>
                     </div>

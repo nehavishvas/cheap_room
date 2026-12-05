@@ -16,6 +16,21 @@ export const getGuestHouses = async (params = {}) => {
   if (params.destination && params.destination.trim()) {
     queryParams.destination = params.destination.trim();
   }
+  if (params.atollId) {
+    queryParams.atollId = params.atollId;
+  }
+  if (params.islandId) {
+    queryParams.islandId = params.islandId;
+  }
+  if (params.facilities) {
+    queryParams.facilities = params.facilities;
+  }
+  if (params.bedType) {
+    queryParams.bedType = params.bedType;
+  }
+  if (params.bedTypeId) {
+    queryParams.bedTypeId = params.bedTypeId;
+  }
   if (params.checkIn) {
     queryParams.checkIn = params.checkIn;
   }
@@ -103,20 +118,17 @@ export const toggleFavoriteGuestHouse = async (guesthouseId, token) => {
 };
 
 /**
- * Fetch customer reviews, averageRating & ratingDistribution for a specific guesthouse
+ * Fetch public reviews, averageRating & ratingDistribution for a specific guesthouse (no token required)
  */
-export const getGuestHouseReviews = async (guestHouseId, token = "") => {
-  const headers = {
-    "Content-Type": "application/json",
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const response = await axios.post(
-    `${API_BASE_URL}/api/customer/reviews/list`,
-    { guestHouseId },
-    { headers }
+export const getGuestHouseReviews = async (guestHouseId, lang = "en") => {
+  const response = await axios.get(
+    `${API_BASE_URL}/api/public/reviews/list`,
+    {
+      params: {
+        guestHouseId,
+        lang,
+      },
+    }
   );
 
   return response.data;

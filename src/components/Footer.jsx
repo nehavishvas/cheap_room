@@ -1,7 +1,9 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { useLanguage } from "../context/LanguageContext";
 
 const Footer = () => {
+  const { t } = useLanguage();
   const scrollToTop = () => {
     window.scrollTo({
       top: 0,
@@ -25,48 +27,43 @@ const Footer = () => {
                   />
                 </Link>
                 <p className="footer-desc">
-                  Your trusted platform for affordable luxury, authentic island guesthouses, and unforgettable stays across the Maldives.
+                  {t("footerDesc")}
                 </p>
                 <div className="footer-support-pill">
                   <i className="fa-solid fa-headset" />
-                  <span>24/7 Island Concierge Support</span>
+                  <span>{t("footerSupport")}</span>
                 </div>
               </div>
             </div>
 
-            {/* Column 2: Useful Links */}
+            {/* Column 2: Company */}
             <div className="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-6">
               <div className="footer-links-box">
-                <h4 className="footer-heading">Useful Links</h4>
+                <h4 className="footer-heading">{t("footerCompany")}</h4>
                 <ul className="footer-links-list">
                   <li>
                     <Link to="/">
-                      <i className="fa-solid fa-angle-right" /> Home
+                      <i className="fa-solid fa-angle-right" /> {t("navHome")}
                     </Link>
                   </li>
                   <li>
                     <Link to="/about-us">
-                      <i className="fa-solid fa-angle-right" /> About Us
+                      <i className="fa-solid fa-angle-right" /> {t("navAbout")}
                     </Link>
                   </li>
                   <li>
                     <Link to="/room-list">
-                      <i className="fa-solid fa-angle-right" /> Guesthouse
-                    </Link>
-                  </li>
-                  {/* <li>
-                    <Link to="/room-list">
-                      <i className="fa-solid fa-angle-right" /> Rooms
-                    </Link>
-                  </li> */}
-                  <li>
-                    <Link to="/contact-us">
-                      <i className="fa-solid fa-angle-right" /> Contact Us
+                      <i className="fa-solid fa-angle-right" /> {t("footerMaldives")}
                     </Link>
                   </li>
                   <li>
-                    <Link to="/signup">
-                      <i className="fa-solid fa-angle-right" /> Registration
+                    <Link to="/about-us">
+                      <i className="fa-solid fa-angle-right" /> {t("footerCareer")}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to="/faq">
+                      <i className="fa-solid fa-angle-right" /> {t("footerFeatureGuide")}
                     </Link>
                   </li>
                 </ul>
@@ -76,7 +73,7 @@ const Footer = () => {
             {/* Column 3: Popular Places */}
             <div className="col-xl-3 col-lg-3 col-md-6 col-sm-6 col-6">
               <div className="footer-links-box">
-                <h4 className="footer-heading">Popular Places</h4>
+                <h4 className="footer-heading">{t("footerPopularPlaces")}</h4>
                 <ul className="footer-links-list">
                   <li>
                     <Link to="/room-list">
@@ -115,7 +112,7 @@ const Footer = () => {
             {/* Column 4: Contact & Social */}
             <div className="col-xl-3 col-lg-3 col-md-6 col-sm-12">
               <div className="footer-contact-box">
-                <h4 className="footer-heading">Contact Us</h4>
+                <h4 className="footer-heading">{t("footerContactUs")}</h4>
                 <ul className="footer-contact-items">
                   <li>
                     <a href="tel:+9607123456" className="contact-link">
@@ -139,7 +136,7 @@ const Footer = () => {
 
                 {/* Follow Us Social Icons */}
                 <div className="footer-social-box">
-                  <h5>Follow Us</h5>
+                  <h5>{t("footerFollowUs")}</h5>
                   <div className="footer-social-icons">
                     <a
                       href="https://facebook.com"

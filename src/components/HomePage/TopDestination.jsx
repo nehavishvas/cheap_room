@@ -1,6 +1,7 @@
 import React from 'react';
 import Slider from "react-slick";
 import { Link } from 'react-router-dom';
+import { useLanguage } from '../../context/LanguageContext';
 
 import "slick-carousel/slick/slick.css";
 
@@ -52,29 +53,39 @@ const DESTINATIONS = [
   }
 ];
 
-const SlickArrowLeft = ({ currentSlide, slideCount, ...props }) => (
-  <button
-    {...props}
-    className="dest-slick-nav prev"
-    aria-label="Previous Destination"
-    type="button"
-  >
-    <i className="fa-solid fa-chevron-left" />
-  </button>
-);
+const SlickArrowLeft = (props) => {
+  const buttonProps = { ...props };
+  delete buttonProps.currentSlide;
+  delete buttonProps.slideCount;
+  return (
+    <button
+      {...buttonProps}
+      className="dest-slick-nav prev"
+      aria-label="Previous Destination"
+      type="button"
+    >
+      <i className="fa-solid fa-chevron-left" />
+    </button>
+  );
+};
 
-const SlickArrowRight = ({ currentSlide, slideCount, ...props }) => (
-  <button
-    {...props}
-    className="dest-slick-nav next"
-    aria-label="Next Destination"
-    type="button"
-  >
-    <i className="fa-solid fa-chevron-right" />
-  </button>
-);
+const SlickArrowRight = (props) => {
+  const buttonProps = { ...props };
+  delete buttonProps.currentSlide;
+  delete buttonProps.slideCount;
+  return (
+    <button
+      {...buttonProps}
+      className="dest-slick-nav next"
+      aria-label="Next Destination"
+      type="button"
+    >
+      <i className="fa-solid fa-chevron-right" />
+    </button>
+  );
+};
 
-const DestinationCard = ({ destination }) => (
+const DestinationCard = ({ destination, t }) => (
   <div className="dest-slide-item">
     <div className="modern-dest-card shadow-sm">
       <div className="dest-img-wrap">
@@ -86,9 +97,9 @@ const DestinationCard = ({ destination }) => (
 
         {/* Starting Price */}
         <div className="dest-price-chip">
-          <small>From</small>
+          <small>{t("fromPrice")}</small>
           <strong>{destination.startingPrice}</strong>
-          <small>/night</small>
+          <small>{t("perNight")}</small>
         </div>
       </div>
 
@@ -109,7 +120,7 @@ const DestinationCard = ({ destination }) => (
 
         <div className="dest-card-footer">
           <Link to="/room-list" className="btn-dest-explore">
-            <span>Explore Rooms</span>
+            <span>{t("exploreRooms")}</span>
             <i className="fa-solid fa-arrow-right" />
           </Link>
         </div>
@@ -119,6 +130,7 @@ const DestinationCard = ({ destination }) => (
 );
 
 const TopDestinations = () => {
+  const { t } = useLanguage();
   const settings = {
     dots: true,
     infinite: true,
@@ -153,13 +165,13 @@ const TopDestinations = () => {
         {/* Section Heading */}
         <div className="section-center-header text-center">
           <div className="section-badge-pill">
-            <i className="fa-solid fa-map-location-dot" /> Explore Maldives Atolls
+            <i className="fa-solid fa-map-location-dot" /> {t("exploreAtollsBadge")}
           </div>
           <h2 className="section-main-heading">
-            Top Rooms Destinations to Explore
+            {t("topDestinationsTitle")}
           </h2>
           <p className="section-subtitle">
-            Find the perfect island paradise or secluded atoll tailored to your budget, water sports interests, and travel dream.
+            {t("topDestinationsSub")}
           </p>
         </div>
 
@@ -167,7 +179,7 @@ const TopDestinations = () => {
         <div className="dest-slider-container">
           <Slider {...settings}>
             {DESTINATIONS.map((destination) => (
-              <DestinationCard key={destination.id} destination={destination} />
+              <DestinationCard key={destination.id} destination={destination} t={t} />
             ))}
           </Slider>
         </div>
@@ -175,7 +187,7 @@ const TopDestinations = () => {
         {/* Bottom Destination CTA */}
         <div className="text-center mt-5">
           <Link to="/room-list" className="btn-view-all-dest">
-            <span>View All Maldives Destinations</span>
+            <span>{t("exploreRooms")}</span>
             <i className="fa-solid fa-arrow-right" />
           </Link>
         </div>

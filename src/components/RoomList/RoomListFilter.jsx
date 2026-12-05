@@ -12,12 +12,13 @@ import {
     toggleFavoriteGuestHouse,
     getFavoritesList
 } from "../../api/guesthouseApi";
+import { useLanguage } from "../../context/LanguageContext";
 
 const SORT_OPTIONS = [
-    { label: "Newest / Top picks", value: "newest" },
-    { label: "Price (low to high)", value: "lowest" },
-    { label: "Price (high to low)", value: "highest" },
-    { label: "Guest rating", value: "rating" }
+    { key: "sortNewest", value: "newest" },
+    { key: "sortLowest", value: "lowest" },
+    { key: "sortHighest", value: "highest" },
+    { key: "sortRating", value: "rating" }
 ];
 
 const MAX_PRICE_LIMIT = 50000;
@@ -27,7 +28,7 @@ const RoomList = () => {
     const [guesthouses, setGuesthouses] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [lang] = useState("en"); // Prepared for future en/cn header switcher
+    const { lang, t } = useLanguage();
     const [searchSummary, setSearchSummary] = useState(null);
     const [totalItems, setTotalItems] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
@@ -49,12 +50,14 @@ const RoomList = () => {
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
 
-    // --- State: Atolls & Islands API Filter Options ---
+    // --- State: Atolls, Islands, Bed Types & Facilities API Filter Options ---
     const [atollsList, setAtollsList] = useState([]);
     const [atollsLoading, setAtollsLoading] = useState(false);
     const [selectedAtoll, setSelectedAtoll] = useState(null);
     const [islandsList, setIslandsList] = useState([]);
     const [islandsLoading, setIslandsLoading] = useState(false);
+    const [bedTypesList, setBedTypesList] = useState([]);
+    const [facilitiesList, setFacilitiesList] = useState([]);
 
     // --- State: Client-side Sidebar Refinements ---
     const [sideSearchQuery, setSideSearchQuery] = useState("");
@@ -68,6 +71,7 @@ const RoomList = () => {
     const [collapsed, setCollapsed] = useState({
         atolls: true,
         islands: true,
+        bedTypes: true,
         facilities: true
     });
 
@@ -187,6 +191,20 @@ const RoomList = () => {
             if (topSearchQuery.trim()) {
                 params.destination = topSearchQuery.trim();
             }
+            if (selectedAtoll) {
+                params.atollId = selectedAtoll.id || selectedAtoll._id;
+            }
+            if (selectedFilters.islands.length === 1) {
+                params.islandId = selectedFilters.islands[0].id;
+            }
+            if (selectedFilters.facilities.length > 0) {
+                params.facilities = selectedFilters.facilities.map((f) => f.id).join(",");
+            }
+            if (selectedFilters.bedTypes.length > 0) {
+                const bedIds = selectedFilters.bedTypes.map((b) => b.id).join(",");
+                params.bedType = bedIds;
+                params.bedTypeId = bedIds;
+            }
             if (checkIn) {
                 params.checkIn = checkIn;
             }
@@ -249,6 +267,10 @@ const RoomList = () => {
         adults,
         children,
         topSearchQuery,
+        selectedAtoll,
+        selectedFilters.islands,
+        selectedFilters.facilities,
+        selectedFilters.bedTypes,
         checkIn,
         checkOut,
         minPrice,
@@ -294,34 +316,64 @@ const RoomList = () => {
         loadFavorites();
     }, []);
 
-    // Fetch Atolls list from filter-options API
+    // Fetch Atolls, Bed Types & Facilities from filter-options API
     useEffect(() => {
-        const loadAtolls = async () => {
+        const loadFilterOptions = async () => {
             try {
                 setAtollsLoading(true);
                 const res = await getFilterOptions(lang);
                 if (res?.success) {
                     setAtollsList(Array.isArray(res.data?.atolls) ? res.data.atolls : []);
+                    setBedTypesList(Array.isArray(res.data?.bedTypes) ? res.data.bedTypes : []);
+                    setFacilitiesList(Array.isArray(res.data?.facilities) ? res.data.facilities : []);
                 } else {
                     setAtollsList([]);
+                    setBedTypesList([]);
+                    setFacilitiesList([]);
                 }
             } catch (err) {
-                console.error("Error fetching atolls:", err);
+                console.error("Error fetching filter options:", err);
                 setAtollsList([]);
+                setBedTypesList([]);
+                setFacilitiesList([]);
             } finally {
                 setAtollsLoading(false);
             }
         };
-        loadAtolls();
+        loadFilterOptions();
     }, [lang]);
 
-    // Select Atoll -> Fetch Islands by atollId (does NOT filter guesthouses yet)
+    // Refetch islands for selected atoll when language changes
+    useEffect(() => {
+        if (!selectedAtoll) return;
+        const atollId = selectedAtoll.id || selectedAtoll._id;
+        if (!atollId) return;
+
+        let cancelled = false;
+        const reloadIslands = async () => {
+            try {
+                const res = await getIslandsByAtoll(atollId, lang);
+                if (!cancelled && res?.success) {
+                    setIslandsList(Array.isArray(res.data) ? res.data : []);
+                }
+            } catch (err) {
+                console.error("Error refreshing islands for language:", err);
+            }
+        };
+        reloadIslands();
+        return () => {
+            cancelled = true;
+        };
+    }, [lang, selectedAtoll]);
+
+    // Select Atoll -> Fetch Islands by atollId and trigger guesthouses filter
     const handleSelectAtoll = async (atoll) => {
         const atollId = atoll.id || atoll._id;
         const currentId = selectedAtoll?.id || selectedAtoll?._id;
 
-        // Clear selected islands whenever atoll changes
+        // Clear selected islands & reset page whenever atoll changes
         setSelectedFilters((prev) => ({ ...prev, islands: [] }));
+        setCurrentPage(1);
 
         // If same atoll clicked again, deselect it
         if (currentId === atollId) {
@@ -359,31 +411,24 @@ const RoomList = () => {
         return Array.from(map.values());
     };
 
-    // Derive dynamic Bed Type & Facility options from API guesthouses
-    const dynamicBedTypes = Array.from(
-        new Set(guesthouses.map((g) => g.highlightedRoom?.bedType).filter(Boolean))
-    );
-    const dynamicFacilities = Array.from(
-        new Set(
-            guesthouses.flatMap((g) => getCombinedFacilities(g).map((f) => f.name))
-        )
-    );
-
-    const handleCheckboxChange = (category, value) => {
+    const handleCheckboxChange = (category, optionObj) => {
         setSelectedFilters((prev) => {
             const list = prev[category] || [];
-            const nextList = list.includes(value)
-                ? list.filter((item) => item !== value)
-                : [...list, value];
+            const exists = list.some((item) => item.id === optionObj.id);
+            const nextList = exists
+                ? list.filter((item) => item.id !== optionObj.id)
+                : [...list, optionObj];
             return { ...prev, [category]: nextList };
         });
+        setCurrentPage(1);
     };
 
-    const removeFilter = (category, value) => {
+    const removeFilter = (category, id) => {
         setSelectedFilters((prev) => ({
             ...prev,
-            [category]: (prev[category] || []).filter((item) => item !== value)
+            [category]: (prev[category] || []).filter((item) => item.id !== id)
         }));
+        setCurrentPage(1);
     };
 
     // Check if any filter is active
@@ -392,6 +437,7 @@ const RoomList = () => {
         maxPrice < MAX_PRICE_LIMIT ||
         sideSearchQuery.trim() !== "" ||
         topSearchQuery.trim() !== "" ||
+        selectedAtoll !== null ||
         checkIn !== "" ||
         checkOut !== "" ||
         selectedFilters.islands.length > 0 ||
@@ -417,7 +463,8 @@ const RoomList = () => {
             facilities: []
         });
         setSelectedSort("newest");
-        setCurrentPage(1);
+        setCurrentPage(1);  
+
     };
 
     // Helper: Star rendering with fractional decimal fill support
@@ -467,11 +514,20 @@ const RoomList = () => {
         return stars;
     };
 
+    // Rating color helper: 1-2.9 -> red, 3-3.9 -> existing theme color, 4-5 -> green
+    const getRatingColor = (score) => {
+        const num = Number(score) || 0;
+        if (num >= 4) return "#16a34a";
+        if (num >= 3) return null;
+        if (num > 0) return "#dc2626";
+        return null;
+    };
+
     // Client-side refinements on API response
     const filteredRooms = guesthouses.filter((item) => {
         const q = sideSearchQuery.toLowerCase().trim();
         if (q) {
-            const name = (item.name || item.name_en || "").toLowerCase();
+            const name = (item.name || "").toLowerCase();
             const loc = (item.locationDisplay || item.address || "").toLowerCase();
             const atoll = (item.atoll?.name || "").toLowerCase();
             const island = (item.island?.name || "").toLowerCase();
@@ -487,26 +543,59 @@ const RoomList = () => {
             }
         }
 
-        // Filter ONLY when Island(s) are selected (selecting Atoll alone does not filter)
+        // Filter by Atoll (client refinement alongside backend atollId param)
+        if (selectedAtoll) {
+            const selAtollId = selectedAtoll.id || selectedAtoll._id;
+            const selAtollName = (selectedAtoll.name || "").toLowerCase();
+            const itemAtollId = item.atoll?.id || item.atoll?._id;
+            const itemAtollName = (item.atoll?.name || "").toLowerCase();
+            if (itemAtollId !== selAtollId && itemAtollName !== selAtollName) {
+                return false;
+            }
+        }
+
+        // Filter by selected Island(s) (by id or name)
         if (selectedFilters.islands.length > 0) {
+            const itemIslandId = item.island?.id || item.island?._id;
             const itemIslandName = (item.island?.name || "").toLowerCase();
             const matchesIsland = selectedFilters.islands.some(
-                (islName) => islName.toLowerCase() === itemIslandName
+                (isl) =>
+                    (itemIslandId && isl.id === itemIslandId) ||
+                    isl.name.toLowerCase() === itemIslandName
             );
             if (!matchesIsland) return false;
         }
 
-        if (
-            selectedFilters.bedTypes.length > 0 &&
-            !selectedFilters.bedTypes.includes(item.highlightedRoom?.bedType)
-        ) {
-            return false;
+        // Filter by Bed Type(s) using bedTypeId first, with localized name fallback
+        if (selectedFilters.bedTypes.length > 0) {
+            const itemBedId =
+                item.highlightedRoom?.bedTypeId ||
+                item.bedTypeId ||
+                item.bedType?.id ||
+                item.bedType?._id;
+            const itemBedName = (item.highlightedRoom?.bedType || item.bedType?.name || item.bedType || "")
+                .toString()
+                .toLowerCase()
+                .trim();
+
+            const matchesBed = selectedFilters.bedTypes.some((bed) => {
+                if (itemBedId && itemBedId === bed.id) return true;
+                const liveOpt = bedTypesList.find((b) => (b.id || b._id) === bed.id);
+                const liveName = (liveOpt?.name || bed.name || "").toLowerCase().trim();
+                return Boolean(itemBedName && liveName && itemBedName === liveName);
+            });
+            if (!matchesBed) return false;
         }
 
+        // Filter by Facilities from filter-options API (match by id or name)
         if (selectedFilters.facilities.length > 0) {
-            const itemFacilityNames = getCombinedFacilities(item).map((f) => f.name);
-            const hasAllSelected = selectedFilters.facilities.every((fName) =>
-                itemFacilityNames.includes(fName)
+            const combined = getCombinedFacilities(item);
+            const hasAllSelected = selectedFilters.facilities.every((selFac) =>
+                combined.some(
+                    (f) =>
+                        ((f.id || f._id) && (f.id || f._id) === selFac.id) ||
+                        (f.name && f.name.toLowerCase().trim() === selFac.name.toLowerCase().trim())
+                )
             );
             if (!hasAllSelected) return false;
         }
@@ -514,8 +603,14 @@ const RoomList = () => {
         return true;
     });
 
-    const selectedSortLabel =
-        SORT_OPTIONS.find((opt) => opt.value === selectedSort)?.label || "Newest / Top picks";
+    const selectedSortOpt =
+        SORT_OPTIONS.find((opt) => opt.value === selectedSort) || SORT_OPTIONS[0];
+    const selectedSortLabel = t(selectedSortOpt.key);
+
+    const getOptionLabel = (list, id, fallbackName) => {
+        const match = list.find((entry) => (entry.id || entry._id) === id);
+        return match?.name || fallbackName;
+    };
 
     const todayStr = new Date().toISOString().split("T")[0];
 
@@ -529,15 +624,15 @@ const RoomList = () => {
                     <div className="row">
                         <div className="col-xl-12 col-lg-12 col-md-12">
                             <div className="breadcrumbs-main-content">
-                                <h2>Guesthouse List</h2>
+                                <h2>{t("guesthouseList")}</h2>
                                 <ul>
                                     <li>
-                                        <Link to="/">Home</Link>
+                                        <Link to="/">{t("navHome")}</Link>
                                     </li>
                                     <li>
                                         <i className="fas fa-angle-right" />
                                     </li>
-                                    <li>Guesthouse List</li>
+                                    <li>{t("guesthouseList")}</li>
                                 </ul>
                             </div>
                         </div>
@@ -555,7 +650,7 @@ const RoomList = () => {
                             <div className="col-xl-3 col-lg-3 col-md-6 col-12">
                                 <div className="room-top-field">
                                     <label className="room-top-label" htmlFor="topRoomSearch">
-                                        Island, Atoll, or Guesthouse
+                                        {t("searchDestination")}
                                     </label>
                                     <div className="room-top-input-wrap">
                                         <i className="fa-solid fa-location-dot field-icon" />
@@ -563,7 +658,7 @@ const RoomList = () => {
                                             type="text"
                                             className="form-control"
                                             id="topRoomSearch"
-                                            placeholder="Search island, atoll, name..."
+                                            placeholder={t("searchPlaceholder")}
                                             value={topSearchQuery}
                                             onChange={(e) => {
                                                 setTopSearchQuery(e.target.value);
@@ -578,7 +673,7 @@ const RoomList = () => {
                             <div className="col-xl-2 col-lg-2 col-md-6 col-12">
                                 <div className="room-top-field">
                                     <label className="room-top-label" htmlFor="topCheckIn">
-                                        Check-in
+                                        {t("checkIn")}
                                     </label>
                                     <div className="room-top-input-wrap">
                                         <i className="fa-regular fa-calendar-days field-icon" />
@@ -601,7 +696,7 @@ const RoomList = () => {
                             <div className="col-xl-2 col-lg-2 col-md-6 col-12">
                                 <div className="room-top-field">
                                     <label className="room-top-label" htmlFor="topCheckOut">
-                                        Check-out
+                                        {t("checkOut")}
                                     </label>
                                     <div className="room-top-input-wrap">
                                         <i className="fa-regular fa-calendar-check field-icon" />
@@ -623,7 +718,7 @@ const RoomList = () => {
                             {/* Guests & Rooms */}
                             <div className="col-xl-3 col-lg-3 col-md-6 col-12" ref={guestPopupRef}>
                                 <div className="room-top-field position-relative">
-                                    <label className="room-top-label">Guests &amp; Rooms</label>
+                                    <label className="room-top-label">{t("guestsAndRooms")}</label>
                                     <div className="room-top-input-wrap">
                                         <i className="fa-solid fa-user-group field-icon" />
                                         <button
@@ -631,8 +726,9 @@ const RoomList = () => {
                                             className="room-guest-btn"
                                             onClick={() => setIsGuestOpen(!isGuestOpen)}
                                         >
-                                            {rooms} Room{rooms > 1 ? "s" : ""}, {adults + children} Guest
-                                            {adults + children > 1 ? "s" : ""}
+                                            {rooms} {rooms > 1 ? t("roomPlural") : t("roomSingular")},{" "}
+                                            {adults + children}{" "}
+                                            {adults + children > 1 ? t("adultPlural") : t("adultSingular")}
                                         </button>
                                     </div>
 
@@ -641,8 +737,8 @@ const RoomList = () => {
                                         <div className="room-guest-popup">
                                             <div className="room-guest-row">
                                                 <div>
-                                                    <label>Rooms</label>
-                                                    <small>Number of rooms</small>
+                                                    <label>{t("roomsLabel")}</label>
+                                                    <small>{t("min1Room")}</small>
                                                 </div>
                                                 <div className="room-counter-controls">
                                                     <button
@@ -670,8 +766,8 @@ const RoomList = () => {
 
                                             <div className="room-guest-row">
                                                 <div>
-                                                    <label>Adults</label>
-                                                    <small>Ages 18 or above</small>
+                                                    <label>{t("adultsLabel")}</label>
+                                                    <small>{t("ages18Plus")}</small>
                                                 </div>
                                                 <div className="room-counter-controls">
                                                     <button
@@ -699,8 +795,8 @@ const RoomList = () => {
 
                                             <div className="room-guest-row">
                                                 <div>
-                                                    <label>Children</label>
-                                                    <small>Ages 0 to 17</small>
+                                                    <label>{t("childrenLabel")}</label>
+                                                    <small>{t("ages0to17")}</small>
                                                 </div>
                                                 <div className="room-counter-controls">
                                                     <button
@@ -754,7 +850,7 @@ const RoomList = () => {
                                 {/* Header */}
                                 <div className="filter-sidebar-header">
                                     <h3>
-                                        <i className="fa-solid fa-sliders" /> Filter Results
+                                        <i className="fa-solid fa-sliders" /> {t("filters")}
                                     </h3>
                                     {hasActiveFilters && (
                                         <button
@@ -762,7 +858,7 @@ const RoomList = () => {
                                             className="filter-reset-link"
                                             onClick={handleResetAll}
                                         >
-                                            Reset All
+                                            {t("resetAll")}
                                         </button>
                                     )}
                                 </div>
@@ -772,7 +868,7 @@ const RoomList = () => {
                                     <i className="fa-solid fa-magnifying-glass search-icon" />
                                     <input
                                         type="text"
-                                        placeholder="Quick filter loaded list..."
+                                        placeholder={t("searchPlaceholder")}
                                         value={sideSearchQuery}
                                         onChange={(e) => setSideSearchQuery(e.target.value)}
                                     />
@@ -786,7 +882,7 @@ const RoomList = () => {
                                         className={`filter-group-header ${sectionOpen.price ? "open" : ""}`}
                                         onClick={() => toggleSection("price")}
                                     >
-                                        <h4>Your Budget (Per Night)</h4>
+                                        <h4>{t("priceRange")}</h4>
                                         <i className="fa-solid fa-chevron-down toggle-icon" />
                                     </div>
 
@@ -875,24 +971,22 @@ const RoomList = () => {
                                         className={`filter-group-header ${sectionOpen.atoll ? "open" : ""}`}
                                         onClick={() => toggleSection("atoll")}
                                     >
-                                        <h4>Atolls</h4>
+                                        <h4>{t("atolls")}</h4>
                                         <i className="fa-solid fa-chevron-down toggle-icon" />
                                     </div>
                                     {sectionOpen.atoll && (
                                         <div>
                                             {atollsLoading ? (
-                                                <p className="filter-helper-msg">Loading atolls...</p>
+                                                <p className="filter-helper-msg">{t("loadingAtolls")}</p>
                                             ) : atollsList.length === 0 ? (
-                                                <p className="filter-helper-msg">No atolls available.</p>
+                                                <p className="filter-helper-msg">{t("noAtolls")}</p>
                                             ) : (
                                                 <>
                                                     <ul className="filter-options-list">
                                                         {(collapsed.atolls ? atollsList.slice(0, 5) : atollsList).map(
                                                             (atoll) => {
                                                                 const atollId = atoll.id || atoll._id;
-                                                                const atollName =
-                                                                    (lang === "cn" ? atoll.name_cn : atoll.name_en) ||
-                                                                    atoll.name;
+                                                                const atollName = atoll.name;
                                                                 const isChecked =
                                                                     (selectedAtoll?.id || selectedAtoll?._id) ===
                                                                     atollId;
@@ -923,8 +1017,8 @@ const RoomList = () => {
                                                             onClick={() => toggleCollapse("atolls")}
                                                         >
                                                             {collapsed.atolls
-                                                                ? `Show More (${atollsList.length - 5})`
-                                                                : "Show Less"}
+                                                                ? `${t("showMore")} (${atollsList.length - 5})`
+                                                                : t("showLess")}
                                                             <i
                                                                 className={`fa-solid fa-chevron-${
                                                                     collapsed.atolls ? "down" : "up"
@@ -945,20 +1039,20 @@ const RoomList = () => {
                                         className={`filter-group-header ${sectionOpen.island ? "open" : ""}`}
                                         onClick={() => toggleSection("island")}
                                     >
-                                        <h4>Islands</h4>
+                                        <h4>{t("islands")}</h4>
                                         <i className="fa-solid fa-chevron-down toggle-icon" />
                                     </div>
                                     {sectionOpen.island && (
                                         <div>
                                             {!selectedAtoll ? (
                                                 <p className="filter-helper-msg">
-                                                    Select an atoll above to view islands.
+                                                    {t("selectAtollHint")}
                                                 </p>
                                             ) : islandsLoading ? (
-                                                <p className="filter-helper-msg">Loading islands...</p>
+                                                <p className="filter-helper-msg">{t("loadingIslands")}</p>
                                             ) : islandsList.length === 0 ? (
                                                 <p className="filter-helper-msg">
-                                                    No islands found for {selectedAtoll.name}.
+                                                    {t("noIslandsFound")} {selectedAtoll.name}.
                                                 </p>
                                             ) : (
                                                 <>
@@ -968,23 +1062,21 @@ const RoomList = () => {
                                                             : islandsList
                                                         ).map((island) => {
                                                             const islandId = island.id || island._id;
-                                                            const islandName =
-                                                                (lang === "cn" ? island.name_cn : island.name_en) ||
-                                                                island.name;
+                                                            const islandName = island.name;
 
                                                             return (
                                                                 <li key={islandId} className="filter-option-item">
                                                                     <label className="filter-custom-checkbox">
                                                                         <input
                                                                             type="checkbox"
-                                                                            checked={selectedFilters.islands.includes(
-                                                                                island.name
+                                                                            checked={selectedFilters.islands.some(
+                                                                                (isl) => isl.id === islandId
                                                                             )}
                                                                             onChange={() =>
-                                                                                handleCheckboxChange(
-                                                                                    "islands",
-                                                                                    island.name
-                                                                                )
+                                                                                handleCheckboxChange("islands", {
+                                                                                    id: islandId,
+                                                                                    name: islandName
+                                                                                })
                                                                             }
                                                                         />
                                                                         <span className="filter-option-label">
@@ -1002,8 +1094,8 @@ const RoomList = () => {
                                                             onClick={() => toggleCollapse("islands")}
                                                         >
                                                             {collapsed.islands
-                                                                ? `Show More (${islandsList.length - 5})`
-                                                                : "Show Less"}
+                                                                ? `${t("showMore")} (${islandsList.length - 5})`
+                                                                : t("showLess")}
                                                             <i
                                                                 className={`fa-solid fa-chevron-${
                                                                     collapsed.islands ? "down" : "up"
@@ -1017,8 +1109,8 @@ const RoomList = () => {
                                     )}
                                 </div>
 
-                                {/* Dynamic Bed Type Filter */}
-                                {dynamicBedTypes.length > 0 && (
+                                {/* Dynamic Bed Type Filter (from filter-options API) */}
+                                {bedTypesList.length > 0 && (
                                     <>
                                         <div className="filter-divider" />
                                         <div className="filter-group-section">
@@ -1026,33 +1118,65 @@ const RoomList = () => {
                                                 className={`filter-group-header ${sectionOpen.bed ? "open" : ""}`}
                                                 onClick={() => toggleSection("bed")}
                                             >
-                                                <h4>Bed Type</h4>
+                                                <h4>{t("bedType")}</h4>
                                                 <i className="fa-solid fa-chevron-down toggle-icon" />
                                             </div>
                                             {sectionOpen.bed && (
-                                                <ul className="filter-options-list">
-                                                    {dynamicBedTypes.map((bedName) => (
-                                                        <li key={bedName} className="filter-option-item">
-                                                            <label className="filter-custom-checkbox">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={selectedFilters.bedTypes.includes(bedName)}
-                                                                    onChange={() =>
-                                                                        handleCheckboxChange("bedTypes", bedName)
-                                                                    }
-                                                                />
-                                                                <span className="filter-option-label">{bedName}</span>
-                                                            </label>
-                                                        </li>
-                                                    ))}
-                                                </ul>
+                                                <div>
+                                                    <ul className="filter-options-list">
+                                                        {(collapsed.bedTypes
+                                                            ? bedTypesList.slice(0, 5)
+                                                            : bedTypesList
+                                                        ).map((bed) => {
+                                                            const bedId = bed.id || bed._id;
+                                                            const bedName = bed.name;
+                                                            return (
+                                                                <li key={bedId} className="filter-option-item">
+                                                                    <label className="filter-custom-checkbox">
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={selectedFilters.bedTypes.some(
+                                                                                (b) => b.id === bedId
+                                                                            )}
+                                                                            onChange={() =>
+                                                                                handleCheckboxChange("bedTypes", {
+                                                                                    id: bedId,
+                                                                                    name: bedName
+                                                                                })
+                                                                            }
+                                                                        />
+                                                                        <span className="filter-option-label">
+                                                                            {bedName}
+                                                                        </span>
+                                                                    </label>
+                                                                </li>
+                                                            );
+                                                        })}
+                                                    </ul>
+                                                    {bedTypesList.length > 5 && (
+                                                        <button
+                                                            type="button"
+                                                            className="filter-show-toggle-btn"
+                                                            onClick={() => toggleCollapse("bedTypes")}
+                                                        >
+                                                            {collapsed.bedTypes
+                                                                ? `${t("showMore")} (${bedTypesList.length - 5})`
+                                                                : t("showLess")}
+                                                            <i
+                                                                className={`fa-solid fa-chevron-${
+                                                                    collapsed.bedTypes ? "down" : "up"
+                                                                }`}
+                                                            />
+                                                        </button>
+                                                    )}
+                                                </div>
                                             )}
                                         </div>
                                     </>
                                 )}
 
-                                {/* Dynamic Facilities & Amenities Filter */}
-                                {dynamicFacilities.length > 0 && (
+                                {/* Dynamic Facilities & Amenities Filter (from filter-options API) */}
+                                {facilitiesList.length > 0 && (
                                     <>
                                         <div className="filter-divider" />
                                         <div className="filter-group-section">
@@ -1060,39 +1184,50 @@ const RoomList = () => {
                                                 className={`filter-group-header ${sectionOpen.facilities ? "open" : ""}`}
                                                 onClick={() => toggleSection("facilities")}
                                             >
-                                                <h4>Facilities &amp; Amenities</h4>
+                                                <h4>{t("facilitiesAmenities")}</h4>
                                                 <i className="fa-solid fa-chevron-down toggle-icon" />
                                             </div>
                                             {sectionOpen.facilities && (
                                                 <div>
                                                     <ul className="filter-options-list">
                                                         {(collapsed.facilities
-                                                            ? dynamicFacilities.slice(0, 6)
-                                                            : dynamicFacilities
-                                                        ).map((fName) => (
-                                                            <li key={fName} className="filter-option-item">
-                                                                <label className="filter-custom-checkbox">
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        checked={selectedFilters.facilities.includes(fName)}
-                                                                        onChange={() =>
-                                                                            handleCheckboxChange("facilities", fName)
-                                                                        }
-                                                                    />
-                                                                    <span className="filter-option-label">{fName}</span>
-                                                                </label>
-                                                            </li>
-                                                        ))}
+                                                            ? facilitiesList.slice(0, 6)
+                                                            : facilitiesList
+                                                        ).map((fac) => {
+                                                            const facId = fac.id || fac._id;
+                                                            const facName = fac.name;
+                                                            return (
+                                                                <li key={facId} className="filter-option-item">
+                                                                    <label className="filter-custom-checkbox">
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={selectedFilters.facilities.some(
+                                                                                (f) => f.id === facId
+                                                                            )}
+                                                                            onChange={() =>
+                                                                                handleCheckboxChange("facilities", {
+                                                                                    id: facId,
+                                                                                    name: facName
+                                                                                })
+                                                                            }
+                                                                        />
+                                                                        <span className="filter-option-label">
+                                                                            {facName}
+                                                                        </span>
+                                                                    </label>
+                                                                </li>
+                                                            );
+                                                        })}
                                                     </ul>
-                                                    {dynamicFacilities.length > 6 && (
+                                                    {facilitiesList.length > 6 && (
                                                         <button
                                                             type="button"
                                                             className="filter-show-toggle-btn"
                                                             onClick={() => toggleCollapse("facilities")}
                                                         >
                                                             {collapsed.facilities
-                                                                ? `Show More (${dynamicFacilities.length - 6})`
-                                                                : "Show Less"}
+                                                                ? `${t("showMore")} (${facilitiesList.length - 6})`
+                                                                : t("showLess")}
                                                             <i
                                                                 className={`fa-solid fa-chevron-${
                                                                     collapsed.facilities ? "down" : "up"
@@ -1113,11 +1248,11 @@ const RoomList = () => {
                             {/* Control Bar: Title, Count, View Mode, Sort Dropdown */}
                             <div className="room-results-control-bar">
                                 <div className="results-heading-area">
-                                    <h2>Available Guesthouses</h2>
+                                    <h2>{t("availableGuesthouses")}</h2>
                                     <span className="results-count-badge">
                                         {filteredRooms.length}{" "}
-                                        {filteredRooms.length === 1 ? "Property" : "Properties"} Shown
-                                        {totalItems > filteredRooms.length ? ` (of ${totalItems})` : ""}
+                                        {filteredRooms.length === 1 ? t("propertyShown") : t("propertiesShown")}
+                                        {totalItems > filteredRooms.length ? ` (${t("ofTotal")} ${totalItems})` : ""}
                                     </span>
                                     {searchSummary && (
                                         <small className="d-block text-muted mt-1">
@@ -1174,7 +1309,7 @@ const RoomList = () => {
                                                             setIsSortOpen(false);
                                                         }}
                                                     >
-                                                        {opt.label}
+                                                        {t(opt.key)}
                                                     </li>
                                                 ))}
                                             </ul>
@@ -1220,12 +1355,41 @@ const RoomList = () => {
                                         </span>
                                     )}
 
-                                    {selectedFilters.islands.map((item) => (
-                                        <span key={item} className="active-filter-chip">
-                                            <span>Island: {item}</span>
+                                    {selectedAtoll && (
+                                        <span className="active-filter-chip">
+                                            <span>
+                                                {t("atoll")}:{" "}
+                                                {getOptionLabel(
+                                                    atollsList,
+                                                    selectedAtoll.id || selectedAtoll._id,
+                                                    selectedAtoll.name
+                                                )}
+                                            </span>
                                             <button
                                                 type="button"
-                                                onClick={() => removeFilter("islands", item)}
+                                                onClick={() => {
+                                                    setSelectedAtoll(null);
+                                                    setIslandsList([]);
+                                                    setSelectedFilters((prev) => ({
+                                                        ...prev,
+                                                        islands: []
+                                                    }));
+                                                    setCurrentPage(1);
+                                                }}
+                                            >
+                                                &times;
+                                            </button>
+                                        </span>
+                                    )}
+
+                                    {selectedFilters.islands.map((item) => (
+                                        <span key={item.id} className="active-filter-chip">
+                                            <span>
+                                                {t("island")}: {getOptionLabel(islandsList, item.id, item.name)}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => removeFilter("islands", item.id)}
                                             >
                                                 &times;
                                             </button>
@@ -1233,11 +1397,13 @@ const RoomList = () => {
                                     ))}
 
                                     {selectedFilters.bedTypes.map((item) => (
-                                        <span key={item} className="active-filter-chip">
-                                            <span>Bed: {item}</span>
+                                        <span key={item.id} className="active-filter-chip">
+                                            <span>
+                                                {t("bedType")}: {getOptionLabel(bedTypesList, item.id, item.name)}
+                                            </span>
                                             <button
                                                 type="button"
-                                                onClick={() => removeFilter("bedTypes", item)}
+                                                onClick={() => removeFilter("bedTypes", item.id)}
                                             >
                                                 &times;
                                             </button>
@@ -1245,11 +1411,11 @@ const RoomList = () => {
                                     ))}
 
                                     {selectedFilters.facilities.map((item) => (
-                                        <span key={item} className="active-filter-chip">
-                                            <span>{item}</span>
+                                        <span key={item.id} className="active-filter-chip">
+                                            <span>{getOptionLabel(facilitiesList, item.id, item.name)}</span>
                                             <button
                                                 type="button"
-                                                onClick={() => removeFilter("facilities", item)}
+                                                onClick={() => removeFilter("facilities", item.id)}
                                             >
                                                 &times;
                                             </button>
@@ -1261,7 +1427,7 @@ const RoomList = () => {
                                         className="clear-all-chips-btn"
                                         onClick={handleResetAll}
                                     >
-                                        Clear all
+                                        {t("clearAll")}
                                     </button>
                                 </div>
                             )}
@@ -1272,22 +1438,22 @@ const RoomList = () => {
                                     <div className="spinner-border text-warning mb-3" role="status">
                                         <span className="visually-hidden">Loading...</span>
                                     </div>
-                                    <h3>Loading Guesthouses...</h3>
-                                    <p>Fetching latest availability and rates from the server.</p>
+                                    <h3>{t("loadingGuesthouses")}</h3>
+                                    <p>{t("loadingGuesthousesSub")}</p>
                                 </div>
                             ) : error ? (
                                 <div className="room-empty-state">
                                     <div className="empty-state-icon-circle">
                                         <i className="fa-solid fa-triangle-exclamation" />
                                     </div>
-                                    <h3>Unable to Load Guesthouses</h3>
+                                    <h3>{t("unableLoadGuesthouses")}</h3>
                                     <p>{error}</p>
                                     <button
                                         type="button"
                                         className="btn-reset"
                                         onClick={fetchGuesthousesList}
                                     >
-                                        <i className="fa-solid fa-rotate-right me-1" /> Try Again
+                                        <i className="fa-solid fa-rotate-right me-1" /> {t("tryAgain")}
                                     </button>
                                 </div>
                             ) : filteredRooms.length === 0 ? (
@@ -1295,17 +1461,16 @@ const RoomList = () => {
                                     <div className="empty-state-icon-circle">
                                         <i className="fa-solid fa-magnifying-glass-location" />
                                     </div>
-                                    <h3>No Guesthouses Found</h3>
+                                    <h3>{t("noGuesthousesFound")}</h3>
                                     <p>
-                                        We couldn&apos;t find any guesthouses matching your current filter criteria.
-                                        Try widening your price range, searching another destination, or resetting filters.
+                                        {t("noGuesthousesFoundSub")}
                                     </p>
                                     <button
                                         type="button"
                                         className="btn-reset"
                                         onClick={handleResetAll}
                                     >
-                                        <i className="fa-solid fa-rotate-left me-1" /> Reset All Filters
+                                        <i className="fa-solid fa-rotate-left me-1" /> {t("resetAllFilters")}
                                     </button>
                                 </div>
                             ) : (
@@ -1317,7 +1482,7 @@ const RoomList = () => {
                                             item.guestHouseImg ||
                                             item.guestHouseImage?.[0] ||
                                             "assets/images/room-img/room-1.jpg";
-                                        const title = item.name || item.name_en || "Guesthouse";
+                                        const title = item.name || "Guesthouse";
                                         const propertyTypeName =
                                             typeof item.propertyType?.name === "object"
                                                 ? item.propertyType?.name?.en
@@ -1337,6 +1502,7 @@ const RoomList = () => {
                                         const reviewsCount = item.totalReviews ?? item.reviews ?? 0;
                                         const ratingScore = Number(item.rating ?? item.ratings) || 0;
                                         const starRatingValue = ratingScore || Number(item.stars) || 0;
+                                        const ratingColor = getRatingColor(ratingScore || starRatingValue);
 
                                         return (
                                             <div className="room-card-modern" key={itemId}>
@@ -1365,13 +1531,19 @@ const RoomList = () => {
                                                         className={`card-wishlist-btn ${wishlist[itemId] ? "active" : ""}`}
                                                         onClick={() => toggleWishlist(itemId)}
                                                         disabled={Boolean(favoriteLoading[itemId])}
-                                                        aria-label={wishlist[itemId] ? "Remove from favorites" : "Add to favorites"}
+                                                        aria-label={
+                                                            wishlist[itemId]
+                                                                ? t("removeFromFavorites")
+                                                                : t("addToFavorites")
+                                                        }
                                                     >
                                                         <i
                                                             className={`fa-${wishlist[itemId] ? "solid" : "regular"} fa-heart`}
                                                         />
                                                         <span className="wishlist-tooltip-chip left">
-                                                            {wishlist[itemId] ? "Remove from favorites" : "Add to favorites"}
+                                                            {wishlist[itemId]
+                                                                ? t("removeFromFavorites")
+                                                                : t("addToFavorites")}
                                                         </span>
                                                     </button>
 
@@ -1388,7 +1560,10 @@ const RoomList = () => {
                                                 <div className="room-card-info-col">
                                                     <div>
                                                         <div className="card-meta-line">
-                                                            <span className="card-star-rating">
+                                                            <span
+                                                                className="card-star-rating"
+                                                                style={ratingColor ? { color: ratingColor } : undefined}
+                                                            >
                                                                 {renderStars(starRatingValue)}
                                                             </span>
                                                             {propertyTypeName && (
@@ -1400,8 +1575,8 @@ const RoomList = () => {
                                                                 <span className="card-availability-pill">
                                                                     <i className="fa-solid fa-door-open" />{" "}
                                                                     {item.availableRoomsCount}
-                                                                    {item.totalRooms ? `/${item.totalRooms}` : ""} Rooms
-                                                                    Available
+                                                                    {item.totalRooms ? `/${item.totalRooms}` : ""}{" "}
+                                                                    {t("roomsAvailable")}
                                                                 </span>
                                                             )}
                                                         </div>
@@ -1453,7 +1628,7 @@ const RoomList = () => {
                                                                 ))}
                                                                 {extraFacilitiesCount > 0 && (
                                                                     <span className="card-perk-badge">
-                                                                        +{extraFacilitiesCount} more
+                                                                        +{extraFacilitiesCount} {t("moreLabel")}
                                                                     </span>
                                                                 )}
                                                             </div>
@@ -1471,20 +1646,27 @@ const RoomList = () => {
                                                     <div className="card-guest-rating-box">
                                                         <div className="guest-rating-text">
                                                             <span className="rating-label">
-                                                                {item.ratingText || "Rating"}
+                                                                {item.ratingText || t("ratingFallback")}
                                                             </span>
                                                             <span className="reviews-count">
-                                                                {reviewsCount.toLocaleString()} reviews
+                                                                {reviewsCount.toLocaleString()} {t("reviewsWord")}
                                                             </span>
                                                         </div>
-                                                        <span className="guest-score-badge">
+                                                        <span
+                                                            className="guest-score-badge"
+                                                            style={
+                                                                ratingColor
+                                                                    ? { background: ratingColor }
+                                                                    : undefined
+                                                            }
+                                                        >
                                                             {ratingScore.toFixed(1)}
                                                         </span>
                                                     </div>
 
                                                     {/* Price Block */}
                                                     <div className="card-price-block">
-                                                        <div className="price-sub-label">Starting from / night</div>
+                                                        <div className="price-sub-label">{t("startingFromNight")}</div>
                                                         <div className="price-amount">
                                                             ${Number(displayPrice).toLocaleString()}
                                                         </div>
@@ -1520,7 +1702,7 @@ const RoomList = () => {
                                                             to={`/guesthouse-details?id=${itemId}`}
                                                             className="room-view-btn"
                                                         >
-                                                            <span>View Details</span>
+                                                            <span>{t("viewDetails")}</span>
                                                             <i className="fa-solid fa-arrow-right" />
                                                         </Link>
                                                     </div>

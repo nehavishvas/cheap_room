@@ -7,8 +7,10 @@ import Footer from "../Footer";
 import FooterCopyRight from "../FooterCopyRight";
 import { API_ENDPOINTS } from "../../utils/apiConfig";
 import { setCookie } from "../../utils/cookieUtils";
+import { useLanguage } from "../../context/LanguageContext";
 
 const Login = () => {
+  const { lang, t } = useLanguage();
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const passwordInputRef = useRef(null);
 
@@ -38,11 +40,12 @@ const Login = () => {
     try {
       setLoading(true);
 
-      // Detect if it's email or phone and send default language: 1 (English) & role: "customer"
+      // Detect if it's email or phone and send language: 1 (English) or 2 (Chinese) & role: "customer"
       const isEmail = identifier.includes("@");
+      const langCode = lang === "cn" ? 2 : 1;
       const loginData = isEmail
-        ? { email: identifier, password, language: 1, role: "customer" }
-        : { phone: identifier, password, language: 1, role: "customer" };
+        ? { email: identifier, password, language: langCode, role: "customer" }
+        : { phone: identifier, password, language: langCode, role: "customer" };
 
       const { data } = await axios.post(URL, loginData);
 
@@ -104,15 +107,15 @@ const Login = () => {
           <div className="row">
             <div className="col-xl-12 col-lg-12 col-md-12">
               <div className="breadcrumbs-main-content">
-                <h2>Sign In</h2>
+                <h2>{t("signIn")}</h2>
                 <ul>
                   <li>
-                    <Link to="/">Home</Link>
+                    <Link to="/">{t("navHome")}</Link>
                   </li>
                   <li>
                     <i className="fas fa-angle-right" />
                   </li>
-                  <li>Sign In</li>
+                  <li>{t("signIn")}</li>
                 </ul>
               </div>
             </div>

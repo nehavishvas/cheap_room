@@ -1,29 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLanguage } from '../../context/LanguageContext';
 
-const SLIDES = [
-  {
-    id: 1,
-    image: "assets/images/slider-img/slider2.jpg",
-    badge: "🌴 Affordable Island Luxury",
-    title: "Find Cheap Rooms & Local Island Guesthouses",
-    subtitle: "Experience the real Maldives with pristine turquoise lagoons, private sandbanks, and handpicked stays at guaranteed lowest rates."
-  },
-  {
-    id: 2,
-    image: "assets/images/slider-img/slider3.jpg",
-    badge: "✨ Verified Best Rates",
-    title: "Overwater Villas & Beachfront Rooms",
-    subtitle: "Book directly with local island hosts with zero hidden fees, instant booking confirmation, and 24/7 dedicated assistance."
-  },
-  {
-    id: 3,
-    image: "assets/images/slider-img/slider1.jpg",
-    badge: "🏖️ 200+ Paradise Destinations",
-    title: "Your Dream Tropical Vacation Starts Here",
-    subtitle: "From budget-friendly stays in Maafushi to diving paradises in Ari Atoll, find your perfect island accommodation today."
-  }
-];
+const HERO_IMAGE = "assets/images/slider-img/maldives-beach-banner.jpg";
 
 const ATOLL_ISLANDS = {
   HaaAlif: ["Baarah", "Dhiddhoo", "Filladhoo", "Hoarafushi", "Ihavandhoo", "Kelaa", "Utheemu", "Vashafaru"],
@@ -34,7 +13,7 @@ const ATOLL_ISLANDS = {
   Baa: ["Dharavandhoo", "Eydhafushi", "Fulhadhoo", "Kamadhoo", "Kihaadhoo"]
 };
 
-const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildren }) => {
+const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildren, t }) => {
   const [showPopup, setShowPopup] = useState(false);
   const popupRef = useRef(null);
 
@@ -48,7 +27,13 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const displayValue = `${rooms} Room${rooms > 1 ? "s" : ""}, ${adults} Adult${adults > 1 ? "s" : ""}${children > 0 ? `, ${children} Child${children > 1 ? "ren" : ""}` : ""}`;
+  const displayValue = `${rooms} ${
+    rooms > 1 ? t("roomPlural") : t("roomSingular")
+  }, ${adults} ${adults > 1 ? t("adultPlural") : t("adultSingular")}${
+    children > 0
+      ? `, ${children} ${children > 1 ? t("childPlural") : t("childSingular")}`
+      : ""
+  }`;
 
   return (
     <div className="hero-guest-counter-wrap" ref={popupRef}>
@@ -60,7 +45,7 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
           <i className="fa-solid fa-user-group" />
         </span>
         <div className="field-content">
-          <label className="field-label">Guests &amp; Rooms</label>
+          <label className="field-label">{t("guestsAndRooms")}</label>
           <div className="field-value-text">{displayValue}</div>
         </div>
         <span className="field-dropdown-arrow">
@@ -71,7 +56,7 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
       {showPopup && (
         <div className="hero-guest-popup shadow-lg">
           <div className="guest-popup-header">
-            <h6>Select Guests &amp; Rooms</h6>
+            <h6>{t("selectGuestsRooms")}</h6>
             <button
               type="button"
               className="guest-popup-close"
@@ -83,8 +68,8 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
 
           <div className="guest-counter-row">
             <div className="counter-label-wrap">
-              <strong>Rooms</strong>
-              <small>Minimum 1 room</small>
+              <strong>{t("roomsLabel")}</strong>
+              <small>{t("min1Room")}</small>
             </div>
             <div className="counter-btn-group">
               <button
@@ -108,8 +93,8 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
 
           <div className="guest-counter-row">
             <div className="counter-label-wrap">
-              <strong>Adults</strong>
-              <small>Ages 18 or above</small>
+              <strong>{t("adultsLabel")}</strong>
+              <small>{t("ages18Plus")}</small>
             </div>
             <div className="counter-btn-group">
               <button
@@ -133,8 +118,8 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
 
           <div className="guest-counter-row">
             <div className="counter-label-wrap">
-              <strong>Children</strong>
-              <small>Ages 0 - 17</small>
+              <strong>{t("childrenLabel")}</strong>
+              <small>{t("ages0to17")}</small>
             </div>
             <div className="counter-btn-group">
               <button
@@ -162,7 +147,7 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
               className="btn-guest-apply"
               onClick={() => setShowPopup(false)}
             >
-              Apply
+              {t("apply")}
             </button>
           </div>
         </div>
@@ -173,10 +158,7 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
 
 const HeroSection = () => {
   const navigate = useNavigate();
-
-  // Slider State
-  const [currentSlide, setCurrentSlide] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+  const { t } = useLanguage();
 
   // Search Filter State
   const [destination, setDestination] = useState({
@@ -190,23 +172,6 @@ const HeroSection = () => {
   const [rooms, setRooms] = useState(1);
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
-
-  // Auto-play slider with pause on hover
-  useEffect(() => {
-    if (isPaused) return;
-    const timer = setInterval(() => {
-      setCurrentSlide((prev) => (prev + 1) % SLIDES.length);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [isPaused]);
-
-  const nextSlide = () => {
-    setCurrentSlide((prev) => (prev + 1) % SLIDES.length);
-  };
-
-  const prevSlide = () => {
-    setCurrentSlide((prev) => (prev - 1 + SLIDES.length) % SLIDES.length);
-  };
 
   const handleSelectChange = (e) => {
     const { name, value } = e.target;
@@ -232,104 +197,75 @@ const HeroSection = () => {
 
   return (
     <section className="modern-hero-section">
-      {/* Hero Banner Carousel */}
-      <div
-        className="hero-banner-slider"
-        onMouseEnter={() => setIsPaused(true)}
-        onMouseLeave={() => setIsPaused(false)}
-      >
-        {SLIDES.map((slide, idx) => (
+      {/* Single Static Hero Banner */}
+      <div className="hero-banner-slider">
+        <div
+          className="hero-slide-item active"
+          style={{
+            backgroundImage: `url(${HERO_IMAGE})`,
+            transform: "none"
+          }}
+        >
           <div
-            key={slide.id}
-            className={`hero-slide-item ${idx === currentSlide ? "active" : ""}`}
-            style={{ backgroundImage: `url(${slide.image})` }}
-          >
-            <div className="hero-slide-overlay" />
-            <div className="container hero-slide-content-container">
-              <div className="hero-slide-content text-center">
-                <span className="hero-slide-badge animate-badge">
-                  {slide.badge}
-                </span>
-                <h1 className="hero-slide-title animate-title">
-                  {slide.title}
-                </h1>
-                <p className="hero-slide-subtitle animate-desc">
-                  {slide.subtitle}
-                </p>
+            className="hero-slide-overlay"
+            style={{
+              background:
+                "linear-gradient(180deg, rgba(10, 42, 40, 0.25) 0%, rgba(0, 0, 0, 0.45) 100%)"
+            }}
+          />
+          <div className="container hero-slide-content-container">
+            <div className="hero-slide-content text-center">
+              <span className="hero-slide-badge">
+                {t("heroBadge")}
+              </span>
+              <h1 className="hero-slide-title">
+                {t("heroTitle")}
+              </h1>
+              <p className="hero-slide-subtitle">
+                {t("heroSubtitle")}
+              </p>
 
-                {/* Trust Highlights */}
-                <div className="hero-trust-row animate-trust">
-                  <span className="trust-item">
-                    <i className="fa-solid fa-circle-check" /> Best Price Guarantee
-                  </span>
-                  <span className="trust-dot">•</span>
-                  <span className="trust-item">
-                    <i className="fa-solid fa-bolt" /> Instant Confirmation
-                  </span>
-                  <span className="trust-dot">•</span>
-                  <span className="trust-item">
-                    <i className="fa-solid fa-headset" /> 24/7 Island Support
-                  </span>
-                </div>
+              {/* Trust Highlights */}
+              <div className="hero-trust-row">
+                <span className="trust-item">
+                  <i className="fa-solid fa-circle-check" /> {t("bestPriceGuarantee")}
+                </span>
+                <span className="trust-dot">•</span>
+                <span className="trust-item">
+                  <i className="fa-solid fa-bolt" /> {t("instantConfirmation")}
+                </span>
+                <span className="trust-dot">•</span>
+                <span className="trust-item">
+                  <i className="fa-solid fa-headset" /> {t("islandSupport247")}
+                </span>
               </div>
             </div>
           </div>
-        ))}
-
-        {/* Carousel Arrow Controls */}
-        <button
-          type="button"
-          className="hero-slider-nav prev"
-          onClick={prevSlide}
-          aria-label="Previous Slide"
-        >
-          <i className="fa-solid fa-chevron-left" />
-        </button>
-        <button
-          type="button"
-          className="hero-slider-nav next"
-          onClick={nextSlide}
-          aria-label="Next Slide"
-        >
-          <i className="fa-solid fa-chevron-right" />
-        </button>
-
-        {/* Carousel Indicators */}
-        <div className="hero-slider-dots">
-          {SLIDES.map((_, idx) => (
-            <button
-              key={idx}
-              type="button"
-              className={`slider-dot ${idx === currentSlide ? "active" : ""}`}
-              onClick={() => setCurrentSlide(idx)}
-              aria-label={`Slide ${idx + 1}`}
-            />
-          ))}
         </div>
       </div>
 
-      {/* Centered Modern Search Filter Card */}
+      {/* Centered Compact Search Filter Card */}
       <div className="hero-search-wrapper">
         <div className="container">
-          <div className="hero-search-card shadow-lg">
+          <div className="hero-search-card hero-search-compact shadow-lg">
             {/* Filter Form */}
             <form onSubmit={handleSearch} className="hero-search-form">
+              {/* Row 1: Atoll, Island, Room Type */}
               <div className="row g-2 align-items-center">
-                {/* Field 1: Destination Atoll & Island */}
-                <div className="col-xl-3 col-lg-3 col-md-6 col-12">
+                <div className="col-lg-4 col-md-4 col-12">
                   <div className="hero-input-field">
                     <span className="field-icon">
                       <i className="fa-solid fa-map-location-dot" />
                     </span>
                     <div className="field-content">
-                      <label className="field-label">Destination Atoll</label>
+                      <label className="field-label">{t("destinationAtoll")}</label>
                       <select
                         name="atoll"
                         className="hero-form-select"
                         value={destination.atoll}
                         onChange={handleSelectChange}
                       >
-                        <option value="">All Atolls</option>
+                        <option value="">{t("allAtolls")}</option>
                         <option value="HaaAlif">Haa Alif Atoll</option>
                         <option value="HaaDhaalu">Haa Dhaalu Atoll</option>
                         <option value="Kaafu">Kaafu Atoll (Malé)</option>
@@ -341,20 +277,20 @@ const HeroSection = () => {
                   </div>
                 </div>
 
-                <div className="col-xl-2 col-lg-2 col-md-6 col-12">
+                <div className="col-lg-4 col-md-4 col-12">
                   <div className="hero-input-field">
                     <span className="field-icon">
                       <i className="fa-solid fa-umbrella-beach" />
                     </span>
                     <div className="field-content">
-                      <label className="field-label">Island</label>
+                      <label className="field-label">{t("island")}</label>
                       <select
                         name="island"
                         className="hero-form-select"
                         value={destination.island}
                         onChange={handleSelectChange}
                       >
-                        <option value="">Select Island</option>
+                        <option value="">{t("selectIsland")}</option>
                         {availableIslands.map((isl) => (
                           <option key={isl} value={isl}>
                             {isl}
@@ -365,15 +301,42 @@ const HeroSection = () => {
                   </div>
                 </div>
 
-                {/* Field 2: Dates (Check In & Check Out) */}
-                <div className="col-xl-3 col-lg-3 col-md-6 col-12">
+                <div className="col-lg-4 col-md-4 col-12">
+                  <div className="hero-input-field">
+                    <span className="field-icon">
+                      <i className="fa-solid fa-bed" />
+                    </span>
+                    <div className="field-content">
+                      <label className="field-label">{t("roomType")}</label>
+                      <select
+                        name="roomType"
+                        className="hero-form-select"
+                        value={destination.roomType}
+                        onChange={handleSelectChange}
+                      >
+                        <option value="">{t("allRoomTypes")}</option>
+                        <option value="Single Room">Single Room</option>
+                        <option value="Double Room">Double Room</option>
+                        <option value="Deluxe Room">Deluxe Room</option>
+                        <option value="Water Villa">Water Villa</option>
+                        <option value="Beach Villa">Beach Villa</option>
+                        <option value="Family Suite">Family Suite</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: Dates, Guests & Inline Search CTA */}
+              <div className="row g-2 align-items-center mt-1">
+                <div className="col-lg-5 col-md-6 col-12">
                   <div className="hero-input-field date-split-field">
                     <span className="field-icon">
                       <i className="fa-solid fa-calendar-days" />
                     </span>
                     <div className="field-content-split">
                       <div className="date-sub-box">
-                        <label className="field-label">Check-in</label>
+                        <label className="field-label">{t("checkIn")}</label>
                         <input
                           type="date"
                           name="checkIn"
@@ -385,7 +348,7 @@ const HeroSection = () => {
                       </div>
                       <span className="date-divider">→</span>
                       <div className="date-sub-box">
-                        <label className="field-label">Check-out</label>
+                        <label className="field-label">{t("checkOut")}</label>
                         <input
                           type="date"
                           name="checkOut"
@@ -399,34 +362,7 @@ const HeroSection = () => {
                   </div>
                 </div>
 
-                {/* Field 3: Room Type */}
-                <div className="col-xl-2 col-lg-2 col-md-6 col-12">
-                  <div className="hero-input-field">
-                    <span className="field-icon">
-                      <i className="fa-solid fa-bed" />
-                    </span>
-                    <div className="field-content">
-                      <label className="field-label">Room Type</label>
-                      <select
-                        name="roomType"
-                        className="hero-form-select"
-                        value={destination.roomType}
-                        onChange={handleSelectChange}
-                      >
-                        <option value="">All Room Types</option>
-                        <option value="Single Room">Single Room</option>
-                        <option value="Double Room">Double Room</option>
-                        <option value="Deluxe Room">Deluxe Room</option>
-                        <option value="Water Villa">Water Villa</option>
-                        <option value="Beach Villa">Beach Villa</option>
-                        <option value="Family Suite">Family Suite</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Field 4: Guests & Counter */}
-                <div className="col-xl-2 col-lg-2 col-md-12 col-12">
+                <div className="col-lg-4 col-md-6 col-12">
                   <GuestCounter
                     rooms={rooms}
                     setRooms={setRooms}
@@ -434,16 +370,14 @@ const HeroSection = () => {
                     setAdults={setAdults}
                     children={children}
                     setChildren={setChildren}
+                    t={t}
                   />
                 </div>
-              </div>
 
-              {/* Bottom Row: Search Button */}
-              <div className="hero-search-bottom-row justify-content-center text-center">
-                <div className="hero-search-btn-wrap mx-auto">
-                  <button type="submit" className="btn-hero-search">
+                <div className="col-lg-3 col-md-12 col-12">
+                  <button type="submit" className="btn-hero-search btn-hero-search-inline">
                     <i className="fa-solid fa-magnifying-glass" />
-                    <span>Search Available Rooms</span>
+                    <span>{t("searchRooms")}</span>
                   </button>
                 </div>
               </div>
