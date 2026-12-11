@@ -523,6 +523,9 @@ const Guesthouse = () => {
                     </div>
                 </div>
             </section>
+            
+            
+            
             {/*room list filter section end here*/}
             <Footer />
             <FooterCopyRight />        </>

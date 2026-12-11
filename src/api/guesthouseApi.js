@@ -58,6 +58,9 @@ export const getGuestHouses = async (params = {}) => {
   if (params.sort) {
     queryParams.sort = params.sort;
   }
+  if (params.propertyType) {
+    queryParams.propertyType = params.propertyType;
+  }
 
   const response = await axios.get(`${API_BASE_URL}/api/public/guesthouses`, {
     params: queryParams,
@@ -147,6 +150,49 @@ export const getFavoritesList = async (token) => {
         "Content-Type": "application/json",
       },
     }
+  );
+
+  return response.data;
+};
+
+/**
+ * Fetch active property types for Header navigation tabs
+ */
+export const getPropertyTypes = async (lang = "en", token = null) => {
+  const headers = {
+    "Content-Type": "application/json",
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await axios.post(
+    `${API_BASE_URL}/api/guesthouse/property-types/list`,
+    {},
+    {
+      params: { lang },
+      headers,
+    }
+  );
+
+  return response.data;
+};
+
+/**
+ * 29. Fetch top recommended guesthouses (sorted by rating & reviews, optional atollId)
+ */
+export const getRecommendedGuestHouses = async (params = {}) => {
+  const queryParams = {
+    lang: params.lang || "en",
+    limit: params.limit || 6,
+  };
+  if (params.atollId) {
+    queryParams.atollId = params.atollId;
+  }
+
+  const response = await axios.get(
+    `${API_BASE_URL}/api/public/recommended-guesthouses`,
+    { params: queryParams }
   );
 
   return response.data;

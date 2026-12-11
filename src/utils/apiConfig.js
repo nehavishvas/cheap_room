@@ -28,6 +28,19 @@ export const API_ENDPOINTS = {
   FAVORITES_LIST: getApiUrl("/api/customer/favorites/list"),
   BOOKINGS_LIST: getApiUrl("/api/customer/bookings/list"),
   BOOKING_DETAILS: getApiUrl("/api/customer/bookings/details"),
+  AVAILABLE_ROOMS: getApiUrl("/api/customer/guesthouses/rooms/list"),
+  BOOKING_SUMMARY: getApiUrl("/api/customer/bookings/summary"),
+  PAYMENT_METHODS: getApiUrl("/api/customer/paymentsMethod"),
+  CREATE_BOOKING: getApiUrl("/api/customer/bookings/create"),
+  REPORT_CREATE: getApiUrl("/api/report"),
+  REPORT_ISSUE_TYPES: getApiUrl("/api/report/issueTypes"),
+  GUESTHOUSE_NAMES: getApiUrl("/api/guesthouse/names"),
+  REPORT_LIST: getApiUrl("/api/report/list"),
+  PROPERTY_TYPES: getApiUrl("/api/guesthouse/property-types/list"),
+  BML_PAYMENT_CREATE: getApiUrl("/api/customer/payments/bml/create"),
+  BML_PAYMENT_VERIFY: getApiUrl("/api/customer/payments/bml/verify"),
+  CONTACT_US: getApiUrl("/api/public/contact-us"),
+  RECOMMENDED_GUESTHOUSES: getApiUrl("/api/public/recommended-guesthouses"),
 };
 
 export default API_ENDPOINTS;

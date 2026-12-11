@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Link, useSearchParams, useParams } from "react-router-dom";
+import { Link, useSearchParams, useParams, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import Header from "../Header";
 import Footer from "../Footer";
@@ -9,7 +9,15 @@ import {
   getGuestHouseDetails,
   toggleFavoriteGuestHouse,
   getGuestHouseReviews,
+  getFavoritesList,
 } from "../../api/guesthouseApi";
+import {
+  getAvailableRooms,
+  getBookingSummary,
+  getPaymentMethods,
+  createBooking,
+  createBmlPaymentSession,
+} from "../../api/bookingApi";
 import { useLanguage } from "../../context/LanguageContext";
 
 // Simple Room Photo Slider Component for multiple room images
@@ -102,6 +110,7 @@ const getDefaultDates = () => {
 const GuesthouseDetails = () => {
   const [searchParams] = useSearchParams();
   const params = useParams();
+  const navigate = useNavigate();
   const guesthouseId = searchParams.get("id") || params.id;
 
   const [guesthouse, setGuesthouse] = useState(null);
@@ -124,15 +133,39 @@ const GuesthouseDetails = () => {
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsError, setReviewsError] = useState("");
 
-  const { todayStr, tomorrowStr } = getDefaultDates();
+  const { todayStr } = getDefaultDates();
 
-  // Booking Widget State
-  const [selectedRoomId, setSelectedRoomId] = useState("");
-  const [checkIn, setCheckIn] = useState(todayStr);
-  const [checkOut, setCheckOut] = useState(tomorrowStr);
-  const [roomsCount, setRoomsCount] = useState(1);
-  const [adultsCount, setAdultsCount] = useState(2);
+  // Booking Widget State (starts empty so user filters dates & guests first)
+  const [selectedRoomIds, setSelectedRoomIds] = useState([]);
+  const [checkIn, setCheckIn] = useState("");
+  const [checkOut, setCheckOut] = useState("");
+  const [adultsCount, setAdultsCount] = useState(0);
   const [childrenCount, setChildrenCount] = useState(0);
+
+  // API #17 Available Rooms State
+  const [availableRoomsList, setAvailableRoomsList] = useState(null);
+  const [availableRoomsCount, setAvailableRoomsCount] = useState(0);
+  const [availableRoomsLoading, setAvailableRoomsLoading] = useState(false);
+  const [availableRoomsError, setAvailableRoomsError] = useState("");
+  const [availableRoomsMessage, setAvailableRoomsMessage] = useState("");
+
+  // API #18 Booking Summary & Promo State
+  const [promoCodeInput, setPromoCodeInput] = useState("");
+  const [appliedPromoCode, setAppliedPromoCode] = useState("");
+  const [bookingSummary, setBookingSummary] = useState(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState("");
+
+  // Auth Redirect Prompt & Checkout Modals State (API #19 & #20)
+  const [isLoginGateOpen, setIsLoginGateOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState(1); // 1: Payment | 2: Confirmed
+  const [paymentMethods, setPaymentMethods] = useState([]);
+  const [paymentMethodsLoading, setPaymentMethodsLoading] = useState(false);
+  const [paymentMethodsError, setPaymentMethodsError] = useState("");
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("");
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [createdBooking, setCreatedBooking] = useState(null);
 
   // Fetch guesthouse details by ID
   const fetchDetails = async () => {
@@ -150,14 +183,35 @@ const GuesthouseDetails = () => {
       if (res?.success && res?.data) {
         setGuesthouse(res.data);
         setSliderIndex(0);
-        setIsWishlist(
-          Boolean(
-            res.data.isFavorite ?? res.data.isFavorited ?? res.data.isWishlisted
-          )
+        const initialFav = Boolean(
+          res.data.isFavorite ?? res.data.isFavorited ?? res.data.isWishlisted
         );
-        if (Array.isArray(res.data.rooms) && res.data.rooms.length > 0) {
-          setSelectedRoomId(res.data.rooms[0].id || res.data.rooms[0]._id);
+        setIsWishlist(initialFav);
+
+        // Sync wishlist status from customer favorites list when logged in
+        const token = getAuthToken();
+        if (token) {
+          getFavoritesList(token)
+            .then((favRes) => {
+              if (favRes?.success && Array.isArray(favRes.data)) {
+                const targetId = String(res.data.id || res.data._id || guesthouseId);
+                const found = favRes.data.some(
+                  (item) => String(item.id || item._id) === targetId
+                );
+                setIsWishlist(found);
+              }
+            })
+            .catch(() => {});
         }
+        setAvailableRoomsList(null);
+        setAvailableRoomsCount(0);
+        setAvailableRoomsError("");
+        setAvailableRoomsMessage("");
+        setSelectedRoomIds([]);
+        setBookingSummary(null);
+        setSummaryError("");
+        setAppliedPromoCode("");
+        setPromoCodeInput("");
       } else {
         setGuesthouse(null);
         setError(res?.message || "Guesthouse details not found.");
@@ -227,26 +281,211 @@ const GuesthouseDetails = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guesthouseId, lang]);
 
-  // Helper: Merge & deduplicate facilities + amenities
+  const getAuthToken = () => {
+    const token = getCookie("token") || localStorage.getItem("token");
+    return token && token !== "undefined" && token !== "null" ? token : null;
+  };
+
+  // Check if dates are valid
+  const hasValidDates = () =>
+    Boolean(checkIn && checkOut && new Date(checkOut) > new Date(checkIn));
+
+  // API #17: Live filter Available Rooms whenever dates or guest counts change (when logged in)
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!guesthouseId || !token || !hasValidDates()) {
+      return;
+    }
+
+    let isCancelled = false;
+
+    const loadAvailableRooms = async () => {
+      try {
+        setAvailableRoomsLoading(true);
+        setAvailableRoomsError("");
+        setAvailableRoomsMessage("");
+        setSelectedRoomIds([]);
+        setBookingSummary(null);
+        setSummaryError("");
+
+        const res = await getAvailableRooms(
+          {
+            guesthouseId,
+            checkIn,
+            checkOut,
+            ...(adultsCount > 0 ? { num_of_adults: adultsCount } : {}),
+            ...(childrenCount > 0 ? { num_of_child: childrenCount } : {}),
+          },
+          token
+        );
+
+        if (isCancelled) return;
+
+        if (res?.success) {
+          const flat = normalizeAvailableRooms(res.data);
+          setAvailableRoomsList(flat);
+          setAvailableRoomsCount(Number(res.NoOfRooms ?? flat.length));
+          setAvailableRoomsMessage(res?.message || "");
+        } else {
+          setAvailableRoomsList([]);
+          setAvailableRoomsCount(0);
+          setAvailableRoomsError(res?.message || "");
+        }
+      } catch (err) {
+        if (isCancelled) return;
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          setAvailableRoomsList(null);
+          return;
+        }
+        setAvailableRoomsList([]);
+        setAvailableRoomsCount(0);
+        setAvailableRoomsError(err.response?.data?.message || err.message || "");
+      } finally {
+        if (!isCancelled) {
+          setAvailableRoomsLoading(false);
+        }
+      }
+    };
+
+    loadAvailableRooms();
+    return () => {
+      isCancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guesthouseId, checkIn, checkOut, adultsCount, childrenCount]);
+
+  // API #18: Automatically recalculate Booking Summary when selected rooms, dates, guests, or promo changes
+  useEffect(() => {
+    if (
+      !guesthouseId ||
+      selectedRoomIds.length === 0 ||
+      !hasValidDates() ||
+      availableRoomsError
+    ) {
+      setBookingSummary(null);
+      setSummaryError("");
+      return;
+    }
+
+    const token = getAuthToken();
+    if (!token) {
+      setBookingSummary(null);
+      return;
+    }
+
+    let isCancelled = false;
+
+    const loadSummary = async () => {
+      try {
+        setSummaryLoading(true);
+        setSummaryError("");
+        const payload = {
+          guesthouseId,
+          roomId: selectedRoomIds,
+          checkIn,
+          checkOut,
+          guest: Math.max(1, adultsCount + childrenCount),
+          ...(appliedPromoCode ? { promoCode: appliedPromoCode } : {}),
+        };
+
+        const res = await getBookingSummary(payload, token);
+        if (isCancelled) return;
+
+        if (res?.success && res?.data) {
+          setBookingSummary(res.data);
+          setSummaryError("");
+        } else {
+          setBookingSummary(null);
+          setSummaryError(res?.message || "");
+        }
+      } catch (err) {
+        if (isCancelled) return;
+        setBookingSummary(null);
+        setSummaryError(err.response?.data?.message || err.message || "");
+        if (appliedPromoCode) {
+          setAppliedPromoCode("");
+        }
+      } finally {
+        if (!isCancelled) {
+          setSummaryLoading(false);
+        }
+      }
+    };
+
+    loadSummary();
+    return () => {
+      isCancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    guesthouseId,
+    selectedRoomIds,
+    checkIn,
+    checkOut,
+    adultsCount,
+    childrenCount,
+    appliedPromoCode,
+    availableRoomsError,
+  ]);
+
+  // Helper: Merge & deduplicate facilities + amenities (supports objects or strings)
   const getCombinedFacilities = (facilitiesArr = [], amenitiesArr = []) => {
     const raw = [...(facilitiesArr || []), ...(amenitiesArr || [])];
     const map = new Map();
     raw.forEach((item) => {
-      if (item && item.name && !map.has(item.name)) {
+      if (typeof item === "string") {
+        const cleanName = item.trim();
+        if (cleanName && !map.has(cleanName)) {
+          map.set(cleanName, { id: cleanName, name: cleanName });
+        }
+      } else if (item && item.name && !map.has(item.name)) {
         map.set(item.name, item);
       }
     });
     return Array.from(map.values());
   };
 
+  const normalizeAvailableRooms = (categories = []) => {
+    if (!Array.isArray(categories)) return [];
+    const flatRooms = [];
+    categories.forEach((cat) => {
+      const catName = cat.category_name || cat.name || "Room";
+      const catId = cat.category_id || cat.id || cat._id;
+      const catRooms = Array.isArray(cat.rooms) ? cat.rooms : [];
+      catRooms.forEach((r) => {
+        const imgs = Array.isArray(r.images)
+          ? r.images
+          : Array.isArray(r.photos)
+          ? r.photos
+          : [];
+        flatRooms.push({
+          id: r.room_id || r.id || r._id,
+          roomCategory: { id: catId, name: catName },
+          description: r.room_description ?? r.description ?? "",
+          pricePerNight: r.price_per_night ?? r.pricePerNight ?? 0,
+          capacity: r.capacity,
+          num_of_adults: r.num_of_adults,
+          num_of_child: r.num_of_child,
+          bedType: r.bed ? { name: r.bed } : r.bedType || null,
+          facilities: Array.isArray(r.facilities) ? r.facilities : [],
+          amenities: Array.isArray(r.amenities) ? r.amenities : [],
+          photos: imgs,
+          primaryPhoto: imgs[0] || r.primaryPhoto || null,
+          roomNo: r.roomNo,
+        });
+      });
+    });
+    return flatRooms;
+  };
+
   // Calculate nights dynamically from checkIn and checkOut
   const calculateNights = () => {
-    if (!checkIn || !checkOut) return 1;
+    if (!checkIn || !checkOut) return 0;
     const start = new Date(checkIn);
     const end = new Date(checkOut);
     const diffMs = end.getTime() - start.getTime();
     const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-    return diffDays > 0 ? diffDays : 1;
+    return diffDays > 0 ? diffDays : 0;
   };
 
   const handleShareClick = () => {
@@ -256,14 +495,9 @@ const GuesthouseDetails = () => {
   };
 
   const handleToggleFavorite = async () => {
-    const token = getCookie("token") || localStorage.getItem("token");
-    if (!token || token === "undefined" || token === "null") {
-      Swal.fire({
-        icon: "info",
-        title: "Sign In Required",
-        text: "Please sign in to add or remove favorites.",
-        confirmButtonColor: "#F29E4C",
-      });
+    const token = getAuthToken();
+    if (!token) {
+      setIsLoginGateOpen(true);
       return;
     }
 
@@ -291,28 +525,8 @@ const GuesthouseDetails = () => {
           : !isWishlist);
 
       setIsWishlist(Boolean(nextState));
-
-      Swal.fire({
-        toast: true,
-        position: "top-end",
-        icon: "success",
-        title:
-          res?.message ||
-          (nextState ? "Added to favorites" : "Removed from favorites"),
-        timer: 1800,
-        showConfirmButton: false,
-      });
     } catch (err) {
       console.error("Favorite toggle error:", err);
-      Swal.fire({
-        icon: "error",
-        title: "Action Failed",
-        text:
-          err.response?.data?.message ||
-          err.message ||
-          "Unable to update favorite.",
-        confirmButtonColor: "#F29E4C",
-      });
     } finally {
       setFavoriteLoading(false);
     }
@@ -440,9 +654,11 @@ const GuesthouseDetails = () => {
       ? [guesthouse.primaryImage]
       : [];
 
-  const roomsList = Array.isArray(guesthouse.rooms) ? guesthouse.rooms : [];
-  const selectedRoom =
-    roomsList.find((r) => (r.id || r._id) === selectedRoomId) || roomsList[0] || null;
+  const publicRooms = Array.isArray(guesthouse.rooms) ? guesthouse.rooms : [];
+  const roomsList = availableRoomsList !== null ? availableRoomsList : publicRooms;
+  const selectedCheckoutRooms = roomsList.filter((r) =>
+    selectedRoomIds.includes(r.id || r._id)
+  );
 
   const propertyFacilities = getCombinedFacilities(
     guesthouse.facilities,
@@ -453,14 +669,314 @@ const GuesthouseDetails = () => {
     : [];
 
   const nights = calculateNights();
-  const activeNightlyRate = selectedRoom
-    ? Number(selectedRoom.pricePerNight || 0)
-    : Number(guesthouse.price || 0);
-  const roomBaseTotal = activeNightlyRate * nights * roomsCount;
-  const cleaningFee = Number(guesthouse.cleaningFee || 0);
-  const taxPercent = Number(guesthouse.taxPercent || 0);
-  const taxAmount = roomBaseTotal * (taxPercent / 100);
-  const grandTotal = roomBaseTotal + cleaningFee + taxAmount;
+  const startingNightlyRate =
+    roomsList.length > 0
+      ? Number(roomsList[0].pricePerNight || guesthouse.price || 0)
+      : Number(guesthouse.price || 0);
+
+  // Extract main booking summary values from API #18 response
+  const summaryNights = Number(
+    bookingSummary?.totalNights ?? bookingSummary?.nights ?? nights
+  );
+  const summaryRoomTotal = Number(
+    bookingSummary?.totalRoomPrice ??
+      bookingSummary?.basePrice ??
+      bookingSummary?.roomTotal ??
+      bookingSummary?.amount ??
+      (Array.isArray(bookingSummary?.rooms)
+        ? bookingSummary.rooms.reduce(
+            (sum, r) => sum + Number(r.totalRoomPrice || 0),
+            0
+          )
+        : 0)
+  );
+  const summaryCleaningFee = Number(bookingSummary?.cleaningFee ?? 0);
+  const summaryTaxPercent = Number(bookingSummary?.taxPercent ?? 0);
+  const summaryTaxAmount = Number(
+    bookingSummary?.taxAmount ?? bookingSummary?.taxes ?? 0
+  );
+  const summaryDiscount = Number(
+    bookingSummary?.discountAmount ?? bookingSummary?.discount ?? 0
+  );
+  const summaryFinalTotal = Number(
+    bookingSummary?.finalAmount ??
+      bookingSummary?.totalAmount ??
+      bookingSummary?.totalPrice ??
+      0
+  );
+
+  // Gate: Reserve button & Checkout only unlock when previous steps are error-free
+  const isAuthenticated = Boolean(getAuthToken());
+  const isAvailabilityVerified =
+    isAuthenticated &&
+    hasValidDates() &&
+    !availableRoomsLoading &&
+    !availableRoomsError &&
+    availableRoomsList !== null;
+  const canProceedToReserve =
+    isAvailabilityVerified &&
+    roomsList.length > 0 &&
+    selectedRoomIds.length > 0 &&
+    !summaryLoading &&
+    !summaryError &&
+    Boolean(bookingSummary);
+
+  // API #17: Manual Check / Refresh Available Rooms by dates & guests (requires login token)
+  const handleCheckAvailability = async () => {
+    const token = getAuthToken();
+    if (!token) {
+      setIsLoginGateOpen(true);
+      return;
+    }
+
+    if (!hasValidDates()) {
+      return;
+    }
+
+    try {
+      setAvailableRoomsLoading(true);
+      setAvailableRoomsError("");
+      setAvailableRoomsMessage("");
+      setSelectedRoomIds([]);
+      setBookingSummary(null);
+      setSummaryError("");
+
+      const res = await getAvailableRooms(
+        {
+          guesthouseId,
+          checkIn,
+          checkOut,
+          ...(adultsCount > 0 ? { num_of_adults: adultsCount } : {}),
+          ...(childrenCount > 0 ? { num_of_child: childrenCount } : {}),
+        },
+        token
+      );
+
+      if (res?.success) {
+        const flat = normalizeAvailableRooms(res.data);
+        setAvailableRoomsList(flat);
+        setAvailableRoomsCount(Number(res.NoOfRooms ?? flat.length));
+        setAvailableRoomsMessage(res?.message || "");
+        setActiveTab("Rooms");
+      } else {
+        setAvailableRoomsList([]);
+        setAvailableRoomsCount(0);
+        setAvailableRoomsError(res?.message || "");
+      }
+    } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        setIsLoginGateOpen(true);
+        return;
+      }
+      setAvailableRoomsList([]);
+      setAvailableRoomsCount(0);
+      setAvailableRoomsError(err.response?.data?.message || err.message || "");
+    } finally {
+      setAvailableRoomsLoading(false);
+    }
+  };
+
+  // Multi-room toggle selection: supports selecting multiple rooms & clicking again to deselect
+  const handleToggleRoomSelection = (roomId) => {
+    const token = getAuthToken();
+    if (!token) {
+      setIsLoginGateOpen(true);
+      return;
+    }
+    if (!isAvailabilityVerified) return;
+
+    setSelectedRoomIds((prev) =>
+      prev.includes(roomId)
+        ? prev.filter((id) => id !== roomId)
+        : [...prev, roomId]
+    );
+  };
+
+  const handleApplyPromo = () => {
+    const token = getAuthToken();
+    if (!token) {
+      setIsLoginGateOpen(true);
+      return;
+    }
+    if (selectedRoomIds.length === 0 || availableRoomsError) return;
+
+    const cleanCode = promoCodeInput.trim();
+    if (!cleanCode) return;
+    setSummaryError("");
+    setAppliedPromoCode(cleanCode);
+  };
+
+  const handleClearPromo = () => {
+    setPromoCodeInput("");
+    setAppliedPromoCode("");
+    setSummaryError("");
+  };
+
+  // Live filter handler: requires login to filter dates/guests; resets rooms if dates are cleared
+  const handleStayFilterChange = (field, value) => {
+    const token = getAuthToken();
+    if (!token) {
+      setIsLoginGateOpen(true);
+      return;
+    }
+
+    if (field === "checkIn") {
+      setCheckIn(value);
+      if (!value || (checkOut && new Date(checkOut) <= new Date(value))) {
+        setCheckOut("");
+        setAvailableRoomsList(null);
+        setAvailableRoomsCount(0);
+        setAvailableRoomsError("");
+        setAvailableRoomsMessage("");
+        setSelectedRoomIds([]);
+        setBookingSummary(null);
+        setSummaryError("");
+      }
+    } else if (field === "checkOut") {
+      setCheckOut(value);
+      if (!value || !checkIn) {
+        setAvailableRoomsList(null);
+        setAvailableRoomsCount(0);
+        setAvailableRoomsError("");
+        setAvailableRoomsMessage("");
+        setSelectedRoomIds([]);
+        setBookingSummary(null);
+        setSummaryError("");
+      }
+    } else if (field === "adults") {
+      setAdultsCount(value);
+    } else if (field === "children") {
+      setChildrenCount(value);
+    }
+  };
+
+  // API #19: Reserve Guesthouse -> fetch payment methods & open Payment Modal (only when previous steps succeeded)
+  const handleReserveClick = async () => {
+    const token = getAuthToken();
+    if (!token) {
+      setIsLoginGateOpen(true);
+      return;
+    }
+
+    if (!canProceedToReserve) {
+      return;
+    }
+
+    setCheckoutStep(1);
+    setCreatedBooking(null);
+    setPaymentMethodsError("");
+    setPaymentMethods([]);
+    setSelectedPaymentMethod("");
+    setIsCheckoutOpen(true);
+
+    try {
+      setPaymentMethodsLoading(true);
+      const res = await getPaymentMethods(token);
+      if (res?.success && Array.isArray(res.data)) {
+        setPaymentMethods(res.data);
+        if (res.data.length > 0) {
+          setSelectedPaymentMethod(res.data[0].name);
+        }
+      } else {
+        setPaymentMethodsError(res?.message || "");
+      }
+    } catch (err) {
+      setPaymentMethodsError(err.response?.data?.message || err.message || "");
+    } finally {
+      setPaymentMethodsLoading(false);
+    }
+  };
+
+  // API #20 / #25: Confirm & Pay -> BML Checkout Redirect or Standard Create Booking
+  const handleConfirmBooking = async () => {
+    const token = getAuthToken();
+    if (!token) {
+      setIsCheckoutOpen(false);
+      setIsLoginGateOpen(true);
+      return;
+    }
+
+    if (!selectedPaymentMethod || !canProceedToReserve || paymentMethodsError) {
+      return;
+    }
+
+    const isBmlSelected = String(selectedPaymentMethod).trim().toLowerCase() === "bml";
+
+    try {
+      setBookingSubmitting(true);
+
+      if (isBmlSelected) {
+        const redirectUrl = `${window.location.origin}/booking-status`;
+        const bmlRes = await createBmlPaymentSession(
+          {
+            guesthouseId,
+            roomId: selectedRoomIds,
+            checkIn,
+            checkOut,
+            guest: Math.max(1, adultsCount + childrenCount),
+            discount: summaryDiscount,
+            totalPrice: summaryFinalTotal,
+            currency: "MVR",
+            redirectUrl,
+          },
+          token
+        );
+
+        if (bmlRes?.success && bmlRes?.data?.paymentUrl) {
+          const pendingBml = {
+            bookingId: bmlRes.data.bookingId || "",
+            transactionId: bmlRes.data.transactionId || "",
+            guesthouseId,
+            guesthouseName: title,
+          };
+          localStorage.setItem("bml_pending_payment", JSON.stringify(pendingBml));
+          sessionStorage.setItem("bml_pending_payment", JSON.stringify(pendingBml));
+          window.location.href = bmlRes.data.paymentUrl;
+          return;
+        }
+
+        Swal.fire({
+          icon: "error",
+          text: bmlRes?.message || "",
+          confirmButtonColor: "#F29E4C",
+        });
+        return;
+      }
+
+      const res = await createBooking(
+        {
+          guesthouseId,
+          roomId: selectedRoomIds,
+          checkIn,
+          checkOut,
+          guest: Math.max(1, adultsCount + childrenCount),
+          discount: summaryDiscount,
+          totalPrice: summaryFinalTotal,
+          paymentMethod: selectedPaymentMethod,
+        },
+        token
+      );
+
+      if (res?.success && res?.data) {
+        setCreatedBooking(res.data);
+        setCheckoutStep(2);
+      } else {
+        Swal.fire({
+          icon: "error",
+          text: res?.message || "",
+          confirmButtonColor: "#F29E4C",
+        });
+      }
+    } catch (err) {
+      Swal.fire({
+        icon: "error",
+        text: err.response?.data?.message || err.message || "",
+        confirmButtonColor: "#F29E4C",
+      });
+    } finally {
+      setBookingSubmitting(false);
+    }
+  };
 
   const reviewsCount =
     guesthouse.reviewsCount ?? guesthouse.totalReviews ?? guesthouse.reviews ?? 0;
@@ -508,7 +1024,13 @@ const GuesthouseDetails = () => {
             <div className="row">
               <div className="col-xl-12 col-lg-12 col-md-12">
                 <div className="breadcrumbs-main-content">
-                  <h2>{t("guesthouseDetails")}</h2>
+                  <h2>
+                    {propertyTypeName
+                      ? lang === "cn"
+                        ? `${propertyTypeName}详情`
+                        : `${propertyTypeName} Details`
+                      : t("guesthouseDetails")}
+                  </h2>
                   <ul>
                     <li>
                       <Link to="/">{t("navHome")}</Link>
@@ -517,7 +1039,17 @@ const GuesthouseDetails = () => {
                       <i className="fas fa-angle-right" />
                     </li>
                     <li>
-                      <Link to="/room-list">{t("guesthouses")}</Link>
+                      <Link
+                        to={
+                          guesthouse.propertyType?._id || guesthouse.propertyType?.id
+                            ? `/room-list?propertyType=${
+                                guesthouse.propertyType?._id || guesthouse.propertyType?.id
+                              }`
+                            : "/room-list"
+                        }
+                      >
+                        {propertyTypeName || t("guesthouses")}
+                      </Link>
                     </li>
                     <li>
                       <i className="fas fa-angle-right" />
@@ -774,19 +1306,48 @@ const GuesthouseDetails = () => {
                 {/* 1. Rooms & Rates Tab */}
                 {activeTab === "Rooms" && (
                   <div className="guesthouse-tab-card">
-                    <div className="tab-section-header">
+                    <div className="tab-section-header d-flex align-items-center justify-content-between flex-wrap gap-2">
                       <h3>
-                        <i className="fa-solid fa-bed" /> {t("availableRooms")} ({roomsList.length})
+                        <i className="fa-solid fa-bed" /> {t("availableRooms")} (
+                        {availableRoomsList !== null ? availableRoomsCount || roomsList.length : roomsList.length})
                       </h3>
+                      {availableRoomsList !== null && (
+                        <span className="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2">
+                          <i className="fa-solid fa-calendar-check me-1" />
+                          {checkIn} → {checkOut}
+                        </span>
+                      )}
                     </div>
 
-                    {roomsList.length === 0 ? (
-                      <p className="text-muted mb-0">{t("noRoomsAvailable")}</p>
+                    {!hasValidDates() && (
+                      <div
+                        className="d-flex align-items-center gap-2 px-3 py-2 rounded-3 mb-3 small"
+                        style={{ background: "#F6F1E8", border: "1px solid #eadfcd", color: "#10312F" }}
+                      >
+                        <i className="fa-solid fa-calendar-days" style={{ color: "#F29E4C" }} />
+                        <span>
+                          Select check-in &amp; check-out dates and guests in the booking panel to check availability and select rooms.
+                        </span>
+                      </div>
+                    )}
+
+                    {availableRoomsLoading ? (
+                      <div className="text-center py-4">
+                        <div className="spinner-border text-warning mb-2" role="status" />
+                      </div>
+                    ) : availableRoomsError ? (
+                      <div className="alert alert-danger mb-0">{availableRoomsError}</div>
+                    ) : roomsList.length === 0 ? (
+                      <p className="text-muted mb-0">
+                        {availableRoomsList !== null
+                          ? availableRoomsMessage
+                          : t("noRoomsAvailable")}
+                      </p>
                     ) : (
                       <div className="rooms-list-container">
                         {roomsList.map((room) => {
                           const roomId = room.id || room._id;
-                          const isSelected = selectedRoom && (selectedRoom.id || selectedRoom._id) === roomId;
+                          const isSelected = selectedRoomIds.includes(roomId);
                           const roomTitle =
                             room.roomCategory?.name ||
                             (room.roomNo ? `Room #${room.roomNo}` : "Room");
@@ -877,11 +1438,22 @@ const GuesthouseDetails = () => {
                                     </div>
                                   </div>
 
-                                  <div className="room-card-actions">
+                                  <div className="room-card-actions d-flex align-items-center gap-2 flex-wrap">
                                     <button
                                       type="button"
                                       className={`room-select-btn ${isSelected ? "selected" : ""}`}
-                                      onClick={() => setSelectedRoomId(roomId)}
+                                      disabled={!isAvailabilityVerified}
+                                      title={
+                                        !isAvailabilityVerified
+                                          ? "Please select check-in, check-out dates and guests first"
+                                          : undefined
+                                      }
+                                      style={
+                                        !isAvailabilityVerified
+                                          ? { opacity: 0.55, cursor: "not-allowed" }
+                                          : undefined
+                                      }
+                                      onClick={() => handleToggleRoomSelection(roomId)}
                                     >
                                       {isSelected ? (
                                         <>
@@ -1185,14 +1757,25 @@ const GuesthouseDetails = () => {
                     <div className="booking-card-price-header">
                       <div className="price-main-display">
                         <small className="text-muted d-block">
-                          {selectedRoom
-                            ? `${selectedRoom.roomCategory?.name || "Room"}${
-                                selectedRoom.roomNo ? ` (#${selectedRoom.roomNo})` : ""
-                              }`
-                            : "Starting Rate"}
+                          {selectedCheckoutRooms.length > 0
+                            ? `${selectedCheckoutRooms.length} Room${
+                                selectedCheckoutRooms.length > 1 ? "s" : ""
+                              } Selected`
+                            : t("startingRate")}
                         </small>
                         <div className="price-active-rate">
-                          ${activeNightlyRate.toLocaleString()} <span>/ night</span>
+                          {bookingSummary ? (
+                            <>
+                              ${summaryFinalTotal.toLocaleString()}{" "}
+                              <span>
+                                / {summaryNights} Night{summaryNights > 1 ? "s" : ""}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              ${startingNightlyRate.toLocaleString()} <span>{t("perNight")}</span>
+                            </>
+                          )}
                         </div>
                       </div>
                       <span className="guesthouse-rating-pill">
@@ -1201,35 +1784,11 @@ const GuesthouseDetails = () => {
                     </div>
 
                     <form onSubmit={(e) => e.preventDefault()}>
-                      {/* Selected Room Type */}
-                      {roomsList.length > 0 && (
-                        <div className="booking-form-group">
-                          <label className="booking-form-label">Selected Room</label>
-                          <div className="booking-input-wrap">
-                            <i className="fa-solid fa-bed" />
-                            <select
-                              value={selectedRoom ? selectedRoom.id || selectedRoom._id : ""}
-                              onChange={(e) => setSelectedRoomId(e.target.value)}
-                            >
-                              {roomsList.map((rm) => {
-                                const rmId = rm.id || rm._id;
-                                return (
-                                  <option key={rmId} value={rmId}>
-                                    {rm.roomCategory?.name || "Room"}
-                                    {rm.roomNo ? ` (#${rm.roomNo})` : ""} - $
-                                    {Number(rm.pricePerNight || 0).toLocaleString()}/night
-                                  </option>
-                                );
-                              })}
-                            </select>
-                          </div>
-                        </div>
-                      )}
-
                       {/* Dates */}
                       <div className="booking-form-group">
                         <label className="booking-form-label">
-                          Stay Dates ({nights} Night{nights > 1 ? "s" : ""})
+                          {t("stayDates")}
+                          {nights > 0 ? ` (${nights} Night${nights > 1 ? "s" : ""})` : ""}
                         </label>
                         <div className="booking-date-inputs">
                           <div className="booking-input-wrap">
@@ -1238,7 +1797,7 @@ const GuesthouseDetails = () => {
                               type="date"
                               min={todayStr}
                               value={checkIn}
-                              onChange={(e) => setCheckIn(e.target.value)}
+                              onChange={(e) => handleStayFilterChange("checkIn", e.target.value)}
                             />
                           </div>
                           <div className="booking-input-wrap">
@@ -1247,38 +1806,25 @@ const GuesthouseDetails = () => {
                               type="date"
                               min={checkIn || todayStr}
                               value={checkOut}
-                              onChange={(e) => setCheckOut(e.target.value)}
+                              onChange={(e) => handleStayFilterChange("checkOut", e.target.value)}
                             />
                           </div>
                         </div>
                       </div>
 
-                      {/* Guests & Rooms */}
+                      {/* Guests (Adults & Children) */}
                       <div className="booking-form-group">
                         <div className="row g-2">
-                          <div className="col-4">
-                            <label className="booking-form-label">Rooms</label>
-                            <div className="booking-input-wrap">
-                              <select
-                                value={roomsCount}
-                                onChange={(e) => setRoomsCount(Number(e.target.value))}
-                              >
-                                {[1, 2, 3, 4, 5].map((n) => (
-                                  <option key={n} value={n}>
-                                    {n}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          </div>
-                          <div className="col-4">
-                            <label className="booking-form-label">Adults</label>
+                          <div className="col-6">
+                            <label className="booking-form-label">{t("adultsLabel")}</label>
                             <div className="booking-input-wrap">
                               <select
                                 value={adultsCount}
-                                onChange={(e) => setAdultsCount(Number(e.target.value))}
+                                onChange={(e) =>
+                                  handleStayFilterChange("adults", Number(e.target.value))
+                                }
                               >
-                                {[1, 2, 3, 4, 5, 6].map((n) => (
+                                {[0, 1, 2, 3, 4, 5, 6].map((n) => (
                                   <option key={n} value={n}>
                                     {n}
                                   </option>
@@ -1286,12 +1832,14 @@ const GuesthouseDetails = () => {
                               </select>
                             </div>
                           </div>
-                          <div className="col-4">
-                            <label className="booking-form-label">Children</label>
+                          <div className="col-6">
+                            <label className="booking-form-label">{t("childrenLabel")}</label>
                             <div className="booking-input-wrap">
                               <select
                                 value={childrenCount}
-                                onChange={(e) => setChildrenCount(Number(e.target.value))}
+                                onChange={(e) =>
+                                  handleStayFilterChange("children", Number(e.target.value))
+                                }
                               >
                                 {[0, 1, 2, 3, 4].map((n) => (
                                   <option key={n} value={n}>
@@ -1304,35 +1852,168 @@ const GuesthouseDetails = () => {
                         </div>
                       </div>
 
-                      {/* Price Breakdown from API values */}
-                      <div className="booking-price-breakdown">
-                        <div className="breakdown-line">
+                      <button
+                        type="button"
+                        className="booking-check-avail-btn"
+                        onClick={handleCheckAvailability}
+                        disabled={availableRoomsLoading}
+                      >
+                        {availableRoomsLoading ? (
+                          <>
+                            <i className="fa-solid fa-spinner fa-spin" />
+                          </>
+                        ) : (
+                          <>
+                            <i className="fa-solid fa-calendar-check" /> Check Availability
+                          </>
+                        )}
+                      </button>
+
+                      {availableRoomsError && (
+                        <small className="text-danger d-block mb-2">{availableRoomsError}</small>
+                      )}
+
+                      {availableRoomsList !== null && !availableRoomsError && (
+                        <div className="booking-avail-pill">
                           <span>
-                            ${activeNightlyRate.toLocaleString()} × {nights} night
-                            {nights > 1 ? "s" : ""} × {roomsCount} room{roomsCount > 1 ? "s" : ""}
+                            <i className="fa-solid fa-circle-check me-1" />
+                            {availableRoomsCount || roomsList.length} Room
+                            {(availableRoomsCount || roomsList.length) !== 1 ? "s" : ""} Available
                           </span>
-                          <span>${roomBaseTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                          <small>
+                            {nights} Night{nights > 1 ? "s" : ""}
+                          </small>
                         </div>
-                        {cleaningFee > 0 && (
-                          <div className="breakdown-line">
-                            <span>Cleaning Fee</span>
-                            <span>${cleaningFee.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                          </div>
-                        )}
-                        {taxPercent > 0 && (
-                          <div className="breakdown-line">
-                            <span>Taxes ({taxPercent}%)</span>
-                            <span>${taxAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                          </div>
-                        )}
-                        <div className="breakdown-line total">
-                          <span>Estimated Total</span>
-                          <span>${grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      )}
+
+                      {/* Promo Code in Sidebar (sent to Price Summary API) */}
+                      <div className="booking-form-group mt-2">
+                        <label className="booking-form-label">Promo Code</label>
+                        <div className="promo-input-group">
+                          <input
+                            type="text"
+                            className="profile-form-control py-2"
+                            placeholder="Enter promo code"
+                            value={promoCodeInput}
+                            onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                          />
+                          {appliedPromoCode ? (
+                            <button
+                              type="button"
+                              className="promo-apply-btn bg-secondary"
+                              onClick={handleClearPromo}
+                            >
+                              Clear
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="promo-apply-btn"
+                              onClick={handleApplyPromo}
+                              disabled={!promoCodeInput.trim() || summaryLoading}
+                            >
+                              Apply
+                            </button>
+                          )}
                         </div>
+                        {appliedPromoCode && !summaryError && (
+                          <small className="text-success fw-semibold d-block mt-1">
+                            <i className="fa-solid fa-tag me-1" /> {appliedPromoCode} applied
+                          </small>
+                        )}
+                        {summaryError && (
+                          <small className="text-danger d-block mt-1">{summaryError}</small>
+                        )}
                       </div>
 
-                      <button type="button" className="btn-guesthouse-reserve">
-                        <i className="fa-solid fa-bolt" /> Reserve Guesthouse
+                      {/* Price Summary from API #18 (only shown when previous steps are error-free) */}
+                      {selectedRoomIds.length > 0 && !availableRoomsError && !summaryError && (
+                        <div className="booking-price-breakdown">
+                          {summaryLoading ? (
+                            <div className="text-center py-2 text-muted small">
+                              <i className="fa-solid fa-spinner fa-spin me-1" />
+                            </div>
+                          ) : bookingSummary ? (
+                            <>
+                              <div className="breakdown-line">
+                                <span>
+                                  {selectedRoomIds.length} Room{selectedRoomIds.length > 1 ? "s" : ""} ×{" "}
+                                  {summaryNights} Night{summaryNights > 1 ? "s" : ""}
+                                </span>
+                                <span>
+                                  $
+                                  {summaryRoomTotal.toLocaleString(undefined, {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </span>
+                              </div>
+                              {summaryCleaningFee > 0 && (
+                                <div className="breakdown-line">
+                                  <span>{t("cleaningFee")}</span>
+                                  <span>
+                                    $
+                                    {summaryCleaningFee.toLocaleString(undefined, {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                </div>
+                              )}
+                              {summaryTaxAmount > 0 && (
+                                <div className="breakdown-line">
+                                  <span>
+                                    {t("taxes")}
+                                    {summaryTaxPercent > 0 ? ` (${summaryTaxPercent}%)` : ""}
+                                  </span>
+                                  <span>
+                                    $
+                                    {summaryTaxAmount.toLocaleString(undefined, {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                </div>
+                              )}
+                              {summaryDiscount > 0 && (
+                                <div className="breakdown-line text-success">
+                                  <span>Promo Discount</span>
+                                  <span>
+                                    -$
+                                    {summaryDiscount.toLocaleString(undefined, {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                </div>
+                              )}
+                              <div className="breakdown-line total">
+                                <span>{t("estimatedTotal")}</span>
+                                <span>
+                                  $
+                                  {summaryFinalTotal.toLocaleString(undefined, {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </span>
+                              </div>
+                            </>
+                          ) : null}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        className="btn-guesthouse-reserve"
+                        onClick={handleReserveClick}
+                        disabled={isAuthenticated && !canProceedToReserve}
+                        style={
+                          isAuthenticated && !canProceedToReserve
+                            ? { opacity: 0.55, cursor: "not-allowed" }
+                            : undefined
+                        }
+                      >
+                        <i className="fa-solid fa-bolt" /> {t("reserveGuesthouse")}
                       </button>
                     </form>
                   </div>
@@ -1342,6 +2023,463 @@ const GuesthouseDetails = () => {
           </div>
         </section>
       </div>
+
+      {/* Login Required Prompt Modal (Redirects directly to /login) */}
+      {isLoginGateOpen && (
+        <div
+          className="modal fade show"
+          style={{ display: "block", backgroundColor: "rgba(16, 49, 47, 0.58)", zIndex: 1055 }}
+          tabIndex="-1"
+          role="dialog"
+        >
+          <div className="modal-dialog modal-dialog-centered" role="document">
+            <div className="modal-content booking-modal-card">
+              <div className="checkout-modal-header">
+                <div className="checkout-header-top">
+                  <div>
+                    <h4>Login Required</h4>
+                    <p>Sign in to view room availability and complete your reservation.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="checkout-close-btn"
+                    onClick={() => setIsLoginGateOpen(false)}
+                    aria-label="Close login prompt"
+                  >
+                    <i className="fa-solid fa-xmark" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 text-center">
+                <div
+                  className="checkout-success-badge mb-3"
+                  style={{
+                    background: "#F6F1E8",
+                    border: "1px solid #eadfcd",
+                    color: "#F29E4C",
+                  }}
+                >
+                  <i className="fa-solid fa-user-lock" />
+                </div>
+                <h5 className="fw-bold mb-2" style={{ color: "#10312F" }}>
+                  Please Sign In to Continue
+                </h5>
+                <p className="text-muted small mb-3" style={{ lineHeight: 1.6 }}>
+                  Log in with your customer account to check real-time room availability, view price summaries, and confirm your booking.
+                </p>
+
+                <div className="booking-checkout-meta-pills justify-content-center">
+                  <span className="booking-checkout-pill">
+                    <i className="fa-solid fa-calendar-days" /> {checkIn} → {checkOut}
+                  </span>
+                  <span className="booking-checkout-pill">
+                    <i className="fa-solid fa-user-group" /> {adultsCount + childrenCount} Guest
+                    {adultsCount + childrenCount > 1 ? "s" : ""}
+                  </span>
+                </div>
+              </div>
+
+              <div className="booking-modal-footer justify-content-center">
+                <button
+                  type="button"
+                  className="booking-modal-cancel-btn"
+                  onClick={() => setIsLoginGateOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="booking-modal-primary-btn"
+                  onClick={() => {
+                    setIsLoginGateOpen(false);
+                    navigate(
+                      `/login?redirect=${encodeURIComponent(
+                        `/guesthouse-details?id=${guesthouseId}`
+                      )}`
+                    );
+                  }}
+                >
+                  <i className="fa-solid fa-right-to-bracket me-1" /> Go to Login
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Booking Checkout Modal (API #19 Payment Methods & API #20 Create Booking) */}
+      {isCheckoutOpen && (
+        <div
+          className="modal fade show"
+          style={{ display: "block", backgroundColor: "rgba(16, 49, 47, 0.58)", zIndex: 1055 }}
+          tabIndex="-1"
+          role="dialog"
+        >
+          <div className="modal-dialog modal-dialog-centered modal-lg" role="document">
+            <div className="modal-content booking-modal-card">
+              {/* Header + 2-Step Progress */}
+              <div className="checkout-modal-header">
+                <div className="checkout-header-top">
+                  <div>
+                    <h4>
+                      {checkoutStep === 1
+                        ? "Choose Payment Method"
+                        : "Reservation Confirmed"}
+                    </h4>
+                    <p>{title}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="checkout-close-btn"
+                    onClick={() => setIsCheckoutOpen(false)}
+                    aria-label="Close checkout modal"
+                  >
+                    <i className="fa-solid fa-xmark" />
+                  </button>
+                </div>
+
+                <div className="checkout-stepper">
+                  <span
+                    className={`checkout-step-item ${
+                      checkoutStep === 1 ? "active" : checkoutStep > 1 ? "done" : ""
+                    }`}
+                  >
+                    <span className="checkout-step-num">
+                      {checkoutStep > 1 ? <i className="fa-solid fa-check" /> : "1"}
+                    </span>
+                    Payment Method
+                  </span>
+                  <span className="checkout-step-connector" />
+                  <span className={`checkout-step-item ${checkoutStep === 2 ? "active" : ""}`}>
+                    <span className="checkout-step-num">2</span>
+                    Confirmed
+                  </span>
+                </div>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-4" style={{ maxHeight: "72vh", overflowY: "auto" }}>
+                {/* STEP 1: Summary Overview & Payment Methods from API #19 */}
+                {checkoutStep === 1 && (
+                  <div className="d-flex flex-column gap-3">
+                    <div className="booking-checkout-banner">
+                      <div>
+                        <div className="booking-checkout-banner-title">{title}</div>
+                        <div className="booking-checkout-meta-pills">
+                          <span className="booking-checkout-pill">
+                            <i className="fa-solid fa-calendar-days" /> {checkIn} → {checkOut}
+                          </span>
+                          <span className="booking-checkout-pill">
+                            <i className="fa-solid fa-moon" /> {summaryNights} Night
+                            {summaryNights > 1 ? "s" : ""}
+                          </span>
+                          <span className="booking-checkout-pill">
+                            <i className="fa-solid fa-bed" /> {selectedRoomIds.length} Room
+                            {selectedRoomIds.length > 1 ? "s" : ""}
+                          </span>
+                          <span className="booking-checkout-pill">
+                            <i className="fa-solid fa-user-group" /> {adultsCount + childrenCount} Guest
+                            {adultsCount + childrenCount > 1 ? "s" : ""}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-end">
+                        <small className="text-muted text-uppercase d-block" style={{ fontSize: "11px", letterSpacing: "0.4px", fontWeight: 600 }}>
+                          Total Payable
+                        </small>
+                        <div className="booking-checkout-total-amount">
+                          $
+                          {summaryFinalTotal.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {bookingSummary && (
+                      <div className="booking-detail-box">
+                        <div className="booking-detail-row">
+                          <span className="text-muted">
+                            Rooms ({selectedRoomIds.length}) × {summaryNights} Night(s)
+                          </span>
+                          <span>
+                            $
+                            {summaryRoomTotal.toLocaleString(undefined, {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        </div>
+                        {summaryCleaningFee > 0 && (
+                          <div className="booking-detail-row">
+                            <span className="text-muted">Cleaning Fee</span>
+                            <span>
+                              $
+                              {summaryCleaningFee.toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </span>
+                          </div>
+                        )}
+                        {summaryTaxAmount > 0 && (
+                          <div className="booking-detail-row">
+                            <span className="text-muted">
+                              Taxes{summaryTaxPercent > 0 ? ` (${summaryTaxPercent}%)` : ""}
+                            </span>
+                            <span>
+                              $
+                              {summaryTaxAmount.toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </span>
+                          </div>
+                        )}
+                        {summaryDiscount > 0 && (
+                          <div className="booking-detail-row text-success fw-semibold">
+                            <span>
+                              Promo Discount{appliedPromoCode ? ` (${appliedPromoCode})` : ""}
+                            </span>
+                            <span>
+                              -$
+                              {summaryDiscount.toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div>
+                      <h6 className="fw-bold mb-2">Select Payment Method</h6>
+                      {paymentMethodsLoading ? (
+                        <div className="text-center py-4 text-muted">
+                          <i className="fa-solid fa-spinner fa-spin me-2" />
+                        </div>
+                      ) : paymentMethodsError ? (
+                        <div className="alert alert-danger mb-0">{paymentMethodsError}</div>
+                      ) : paymentMethods.length === 0 ? (
+                        <div className="text-muted small mb-0" />
+                      ) : (
+                        <div className="payment-methods-grid">
+                          {paymentMethods.map((pm) => {
+                            const pmName = pm.name || pm.method || "Payment";
+                            const isActive = selectedPaymentMethod === pmName;
+                            return (
+                              <button
+                                key={pmName}
+                                type="button"
+                                className={`payment-method-card ${isActive ? "active" : ""}`}
+                                onClick={() => setSelectedPaymentMethod(pmName)}
+                              >
+                                <span className="payment-method-icon">
+                                  {pm.image ? (
+                                    <img
+                                      src={pm.image}
+                                      alt={pmName}
+                                      style={{
+                                        width: "24px",
+                                        height: "24px",
+                                        objectFit: "contain",
+                                      }}
+                                    />
+                                  ) : (
+                                    <i className="fa-regular fa-credit-card" />
+                                  )}
+                                </span>
+                                <div className="flex-grow-1 min-w-0">
+                                  <div className="fw-bold small text-dark">{pmName}</div>
+                                </div>
+                                {isActive && (
+                                  <i
+                                    className="fa-solid fa-circle-check"
+                                    style={{ color: "#F29E4C" }}
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="text-center text-muted small">
+                      <i className="fa-solid fa-shield-halved text-success me-1" />
+                      Secure Checkout · Instant Booking Confirmation
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 2: Confirmed Receipt (API #20 response) */}
+                {checkoutStep === 2 && (
+                  <div className="d-flex flex-column gap-3">
+                    <div className="text-center pt-2">
+                      <div className="checkout-success-badge">
+                        <i className="fa-solid fa-check" />
+                      </div>
+                      <h4 className="fw-bold mb-1">Booking Confirmed!</h4>
+                      <p className="text-muted small mb-0">
+                        Your stay at <strong>{title}</strong> is booked.
+                        {createdBooking?._id ? (
+                          <>
+                            {" "}
+                            Booking ID: <strong>#{createdBooking._id}</strong>
+                          </>
+                        ) : null}
+                      </p>
+                    </div>
+
+                    <div className="booking-detail-box">
+                      {createdBooking?.status && (
+                        <div className="booking-detail-row">
+                          <span className="text-muted">Status</span>
+                          <span className="badge bg-success text-capitalize">
+                            {createdBooking.status}
+                          </span>
+                        </div>
+                      )}
+                      <div className="booking-detail-row">
+                        <span className="text-muted">Check-in / Check-out</span>
+                        <span className="fw-semibold">
+                          {createdBooking?.checkIn
+                            ? String(createdBooking.checkIn).split("T")[0]
+                            : checkIn}{" "}
+                          →{" "}
+                          {createdBooking?.checkOut
+                            ? String(createdBooking.checkOut).split("T")[0]
+                            : checkOut}{" "}
+                          ({createdBooking?.nights ?? summaryNights} Night
+                          {(createdBooking?.nights ?? summaryNights) > 1 ? "s" : ""})
+                        </span>
+                      </div>
+                      <div className="booking-detail-row">
+                        <span className="text-muted">Guests</span>
+                        <span className="fw-semibold">
+                          {createdBooking?.guest ?? adultsCount + childrenCount}
+                        </span>
+                      </div>
+                      <div className="booking-detail-row">
+                        <span className="text-muted">Payment Method</span>
+                        <span className="fw-semibold">{selectedPaymentMethod}</span>
+                      </div>
+                      <div className="booking-detail-row">
+                        <span className="fw-bold">Total Paid</span>
+                        <span className="fw-bold" style={{ color: "#F29E4C" }}>
+                          $
+                          {Number(
+                            createdBooking?.finalAmount ?? summaryFinalTotal
+                          ).toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+                      {createdBooking?.reason && (
+                        <div className="booking-detail-row">
+                          <span className="text-muted">Note</span>
+                          <span className="small text-secondary">{createdBooking.reason}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {(guesthouse.contactNumber || guesthouse.phone) && (
+                      <div className="post-payment-host-card">
+                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                          <h6 className="fw-bold mb-0" style={{ color: "#10312F" }}>
+                            <i className="fa-solid fa-unlock-keyhole me-2 text-success" />
+                            Host Contact Unlocked
+                          </h6>
+                          <span className="badge bg-white text-dark border">Post-Payment Access</span>
+                        </div>
+                        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                          <strong style={{ color: "#10312F" }}>
+                            <i className="fa-solid fa-phone me-1" />{" "}
+                            {guesthouse.contactNumber || guesthouse.phone}
+                          </strong>
+                          <a
+                            href={`tel:${guesthouse.contactNumber || guesthouse.phone}`}
+                            className="btn btn-sm btn-outline-dark rounded-pill px-3"
+                          >
+                            Call Host
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="booking-modal-footer">
+                {checkoutStep === 1 && (
+                  <>
+                    <button
+                      type="button"
+                      className="booking-modal-cancel-btn"
+                      onClick={() => setIsCheckoutOpen(false)}
+                      disabled={bookingSubmitting}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="booking-modal-primary-btn"
+                      onClick={handleConfirmBooking}
+                      disabled={
+                        bookingSubmitting ||
+                        paymentMethodsLoading ||
+                        Boolean(paymentMethodsError) ||
+                        !selectedPaymentMethod
+                      }
+                    >
+                      {bookingSubmitting ? (
+                        <>
+                          <i className="fa-solid fa-spinner fa-spin me-2" /> Processing...
+                        </>
+                      ) : (
+                        <>
+                          Confirm &amp; Pay $
+                          {summaryFinalTotal.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </>
+                      )}
+                    </button>
+                  </>
+                )}
+
+                {checkoutStep === 2 && (
+                  <>
+                    <button
+                      type="button"
+                      className="booking-modal-cancel-btn"
+                      onClick={() => setIsCheckoutOpen(false)}
+                    >
+                      Done
+                    </button>
+                    <button
+                      type="button"
+                      className="booking-modal-primary-btn"
+                      onClick={() => {
+                        setIsCheckoutOpen(false);
+                        navigate("/booking-history");
+                      }}
+                    >
+                      View My Bookings <i className="fa-solid fa-arrow-right ms-1" />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Footer />
       <FooterCopyRight />

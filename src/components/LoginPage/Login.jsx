@@ -1,5 +1,5 @@
 import React, { useState, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import Swal from "sweetalert2";
 import Header from "../Header";
@@ -24,6 +24,8 @@ const Login = () => {
   const inputType = isPasswordVisible ? "text" : "password";
   const iconClass = isPasswordVisible ? "fa-eye-slash" : "fa-eye";
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectTarget = searchParams.get("redirect");
 
   const [identifier, setIdentifier] = useState(""); // can be email or phone
   const [password, setPassword] = useState("");
@@ -59,7 +61,26 @@ const Login = () => {
       const userId = user?.id || user?._id || "";
       const userName = user?.name || "";
       const userEmail = user?.email || "";
-      const userImage = user?.profileImage || "";
+      let userImage = user?.profileImage || user?.image || user?.avatar || "";
+
+      if (!userImage && token) {
+        try {
+          const profileRes = await axios.post(
+            API_ENDPOINTS.PROFILE,
+            {},
+            {
+              params: { lang },
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+            }
+          );
+          userImage = profileRes.data?.data?.profileImage || "";
+        } catch {
+          // Ignore profile fetch error on login
+        }
+      }
 
       // Save user details in both localStorage and cookies
       if (userId) {
@@ -85,7 +106,7 @@ const Login = () => {
       window.dispatchEvent(new Event("authChange"));
 
       Swal.fire("Success", "Logged in successfully!", "success");
-      navigate("/");
+      navigate(redirectTarget || "/");
     } catch (err) {
       const msg =
         err.response?.data?.message ||

@@ -15,6 +15,7 @@ import FAQ from './components/CMS pages/FAQ';
 import PrivacyPolicy from './components/CMS pages/PrivacyPolicy';
 import TermAndConditions from './components/CMS pages/TermAndConditions';
 import MyAccount from './components/UserProfile/MyAccount';
+import BookingStatus from './components/BookingStatus/BookingStatus';
 import { LanguageProvider } from './context/LanguageContext';
 
 function App() {
@@ -43,6 +44,7 @@ function App() {
           <Route path='/booking-history' element={<MyAccount />} />
           <Route path='/reviews' element={<MyAccount />} />
           <Route path='/notifications' element={<MyAccount />} />
+          <Route path='/booking-status' element={<BookingStatus />} />
         </Routes>
       </BrowserRouter>
     </LanguageProvider>

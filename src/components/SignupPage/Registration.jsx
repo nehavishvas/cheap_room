@@ -92,8 +92,8 @@ const Registration = () => {
       return;
     }
 
-    if (!phone || phone.length !== 10) {
-      Swal.fire("Validation Error", "Phone number must be exactly 10 digits (e.g. 9876543210).", "warning");
+    if (!phone || phone.length < 7 || phone.length > 15) {
+      Swal.fire("Validation Error", "Please enter a valid phone number.", "warning");
       return;
     }
 
@@ -325,7 +325,7 @@ const Registration = () => {
                       <div className="col-md-6 col-12">
                         <div className="auth-field-group">
                           <label className="auth-field-label" htmlFor="phone">
-                            Phone Number * <small className="text-muted">(10 digits)</small>
+                            Phone Number *
                           </label>
                           <div className="auth-input-wrapper">
                             <i className="fa-solid fa-phone input-leading-icon" />
@@ -333,9 +333,9 @@ const Registration = () => {
                               type="tel"
                               id="phone"
                               name="phone"
-                              maxLength={10}
+                              maxLength={15}
                               className="auth-input-control"
-                              placeholder="e.g. 9876543210"
+                              placeholder="Phone number"
                               value={formData.phone}
                               onChange={handleChange}
                               required

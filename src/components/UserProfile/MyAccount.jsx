@@ -7,7 +7,13 @@ import FooterCopyRight from "../FooterCopyRight";
 import Swal from "sweetalert2";
 import { API_ENDPOINTS } from "../../utils/apiConfig";
 import { getCookie, setCookie, removeCookie } from "../../utils/cookieUtils";
-import { getGuestHouses } from "../../api/guesthouseApi";
+import { toggleFavoriteGuestHouse } from "../../api/guesthouseApi";
+import {
+  getReportIssueTypes,
+  getGuesthouseNames,
+  getMyReports,
+  submitReport,
+} from "../../api/reportApi";
 import { useLanguage } from "../../context/LanguageContext";
 
 const MyAccount = () => {
@@ -60,12 +66,17 @@ const MyAccount = () => {
   });
   const [savingPassword, setSavingPassword] = useState(false);
 
-  // Add Review & Rating Modal state
+  // Rate Us (Booking History Review Modal) state
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
-  const [guestHouseOptions, setGuestHouseOptions] = useState([]);
-  const [loadingGuestHouses, setLoadingGuestHouses] = useState(false);
-  const [guestHouseSearch, setGuestHouseSearch] = useState("");
-  const [selectedGuestHouse, setSelectedGuestHouse] = useState({ id: "", name: "" });
+  const [selectedBookingForReview, setSelectedBookingForReview] = useState(null);
+  const [ratedBookingIds, setRatedBookingIds] = useState(() => {
+    try {
+      const saved = localStorage.getItem("rated_booking_ids");
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
@@ -75,6 +86,7 @@ const MyAccount = () => {
   // Wishlist (Favorites) state
   const [wishlistItems, setWishlistItems] = useState([]);
   const [wishlistLoading, setWishlistLoading] = useState(false);
+  const [togglingWishlistId, setTogglingWishlistId] = useState(null);
 
   // Booking History state
   const [bookings, setBookings] = useState([]);
@@ -82,11 +94,12 @@ const MyAccount = () => {
   const [bookingsError, setBookingsError] = useState("");
   const [bookingStatusFilter, setBookingStatusFilter] = useState("all");
   const [bookingPage, setBookingPage] = useState(1);
+  const [bookingLimit, setBookingLimit] = useState(4);
   const [bookingPagination, setBookingPagination] = useState({
     currentPage: 1,
     totalPages: 1,
     totalItems: 0,
-    limit: 5,
+    limit: 4,
   });
 
   // Booking Details Modal state
@@ -94,6 +107,33 @@ const MyAccount = () => {
   const [bookingDetails, setBookingDetails] = useState(null);
   const [bookingDetailsLoading, setBookingDetailsLoading] = useState(false);
   const [bookingDetailsError, setBookingDetailsError] = useState("");
+
+  // Report a Problem (List, Filters, Pagination & Add Report Modal) state
+  const [reports, setReports] = useState([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [reportsError, setReportsError] = useState("");
+  const [reportStatusFilter, setReportStatusFilter] = useState("all");
+  const [reportSearchInput, setReportSearchInput] = useState("");
+  const [reportSearch, setReportSearch] = useState("");
+  const [reportPage, setReportPage] = useState(1);
+  const [reportLimit, setReportLimit] = useState(4);
+  const [reportPagination, setReportPagination] = useState({
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0,
+    limit: 4,
+  });
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [issueTypes, setIssueTypes] = useState([]);
+  const [guesthouseNames, setGuesthouseNames] = useState([]);
+  const [reportMetaLoading, setReportMetaLoading] = useState(false);
+  const [reportGuesthouseId, setReportGuesthouseId] = useState("");
+  const [reportIssueType, setReportIssueType] = useState("");
+  const [reportDescription, setReportDescription] = useState("");
+  const [reportImageFile, setReportImageFile] = useState(null);
+  const [reportImagePreview, setReportImagePreview] = useState("");
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportSubmitError, setReportSubmitError] = useState("");
 
   const syncUserToStorage = (userObj) => {
     if (!userObj) return;
@@ -209,7 +249,7 @@ const MyAccount = () => {
   }, [lang]);
 
   useEffect(() => {
-    if (activeTab === "reviews") {
+    if (activeTab === "reviews" || activeTab === "history") {
       fetchMyReviews();
     }
   }, [activeTab, fetchMyReviews]);
@@ -252,8 +292,110 @@ const MyAccount = () => {
     }
   }, [activeTab, fetchWishlist]);
 
-  // Fetch logged-in customer's bookings list (5 items per page)
-  const fetchBookings = useCallback(async (pageNum = 1, statusVal = "all") => {
+  // Unheart from My Wishlist cards -> remove immediately from list
+  const handleToggleWishlistItem = async (e, itemId) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const token = getToken();
+    if (!token || !itemId || togglingWishlistId === itemId) return;
+
+    try {
+      setTogglingWishlistId(itemId);
+      const res = await toggleFavoriteGuestHouse(itemId, token);
+      if (!res?.success) return;
+
+      const msgLower = (res?.message || "").toLowerCase();
+      const isNowFav =
+        res?.isFavorite ??
+        res?.isFavorited ??
+        res?.added ??
+        res?.data?.isFavorite ??
+        (msgLower.includes("removed")
+          ? false
+          : msgLower.includes("added")
+          ? true
+          : false);
+
+      if (!isNowFav) {
+        setWishlistItems((prev) =>
+          prev.filter((item) => String(item.id || item._id) !== String(itemId))
+        );
+      }
+    } catch (err) {
+      console.error("Wishlist toggle error:", err);
+    } finally {
+      setTogglingWishlistId(null);
+    }
+  };
+
+  // Navigate from a booking card directly to that guesthouse's detail page
+  const handleNavigateToBookingGuesthouse = async (booking) => {
+    const bookingId = booking.id || booking._id;
+    let ghId =
+      typeof booking.guesthouse === "string"
+        ? booking.guesthouse
+        : booking.guestHouseId ||
+          booking.guesthouseId ||
+          booking.guesthouse_id ||
+          booking.guest_house_id ||
+          booking.propertyId ||
+          booking.guesthouse?._id ||
+          booking.guesthouse?.id ||
+          booking.guestHouse?._id ||
+          booking.guestHouse?.id ||
+          "";
+
+    if (!ghId && bookingId) {
+      const token = getToken();
+      if (token) {
+        try {
+          const { data } = await axios.post(
+            API_ENDPOINTS.BOOKING_DETAILS,
+            { bookingId },
+            {
+              params: { lang },
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+            }
+          );
+          const d = data?.data;
+          if (d) {
+            ghId =
+              typeof d.guesthouse === "string"
+                ? d.guesthouse
+                : d.guestHouseId ||
+                  d.guesthouseId ||
+                  d.guesthouse_id ||
+                  d.guest_house_id ||
+                  d.propertyId ||
+                  d.guesthouse?._id ||
+                  d.guesthouse?.id ||
+                  d.guestHouse?._id ||
+                  d.guestHouse?.id ||
+                  "";
+          }
+        } catch {
+          // Ignore and show unavailable alert below
+        }
+      }
+    }
+
+    if (ghId) {
+      navigate(`/guesthouse-details?id=${ghId}`);
+    } else {
+      Swal.fire(
+        "Unavailable",
+        "Guesthouse information is no longer available for this booking.",
+        "info"
+      );
+    }
+  };
+
+  // Fetch logged-in customer's bookings list
+  const fetchBookings = useCallback(async (pageNum = 1, statusVal = "all", limitVal = 4) => {
     const token = getToken();
     if (!token) return;
 
@@ -265,12 +407,12 @@ const MyAccount = () => {
         {
           status: statusVal,
           page: pageNum,
-          limit: 4,
+          limit: limitVal,
         },
         {
           params: {
             page: pageNum,
-            limit: 5,
+            limit: limitVal,
             lang,
           },
           headers: {
@@ -283,7 +425,7 @@ const MyAccount = () => {
       if (data?.success) {
         const list = Array.isArray(data.data) ? data.data : [];
         const totalItems = Number(data.pagination?.totalItems ?? data.total ?? list.length);
-        const limitNum = Number(data.pagination?.limit ?? data.limit ?? 5);
+        const limitNum = Number(data.pagination?.limit ?? data.limit ?? limitVal);
         const totalPages = Number(
           data.pagination?.totalPages ?? data.totalPages ?? (Math.ceil(totalItems / limitNum) || 1)
         );
@@ -313,9 +455,171 @@ const MyAccount = () => {
 
   useEffect(() => {
     if (activeTab === "history") {
-      fetchBookings(bookingPage, bookingStatusFilter);
+      fetchBookings(bookingPage, bookingStatusFilter, bookingLimit);
     }
-  }, [activeTab, bookingPage, bookingStatusFilter, fetchBookings]);
+  }, [activeTab, bookingPage, bookingStatusFilter, bookingLimit, fetchBookings]);
+
+  // Fetch logged-in customer's submitted reports with status filter, search & pagination
+  const fetchMyReports = useCallback(
+    async (pageNum = 1, statusVal = "all", searchVal = "", limitVal = 4) => {
+      const token = getToken();
+      if (!token) return;
+
+      try {
+        setReportsLoading(true);
+        setReportsError("");
+        const data = await getMyReports(
+          {
+            status: statusVal,
+            search: searchVal,
+            page: pageNum,
+            limit: limitVal,
+          },
+          token
+        );
+
+        if (data?.success) {
+          const list = Array.isArray(data.data) ? data.data : [];
+          const totalItems = Number(data.pagination?.totalItems ?? data.total ?? list.length);
+          const limitNum = Number(data.pagination?.limit ?? data.limit ?? limitVal);
+          const totalPages = Number(
+            data.pagination?.totalPages ?? data.totalPages ?? (Math.ceil(totalItems / limitNum) || 1)
+          );
+          const currentPage = Number(data.pagination?.currentPage ?? data.page ?? pageNum);
+
+          setReports(list);
+          setReportPagination({
+            currentPage,
+            totalPages: Math.max(1, totalPages),
+            totalItems,
+            limit: limitNum,
+          });
+        } else {
+          setReports([]);
+          setReportsError(data?.message || "");
+        }
+      } catch (err) {
+        console.error("Get Reports List error:", err);
+        setReports([]);
+        setReportsError(err.response?.data?.message || err.message || "");
+      } finally {
+        setReportsLoading(false);
+      }
+    },
+    []
+  );
+
+  // Debounce report search input
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setReportSearch((prev) => {
+        const trimmed = reportSearchInput.trim();
+        if (prev !== trimmed) {
+          setReportPage(1);
+        }
+        return trimmed;
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [reportSearchInput]);
+
+  useEffect(() => {
+    if (activeTab === "report") {
+      fetchMyReports(reportPage, reportStatusFilter, reportSearch, reportLimit);
+    }
+  }, [activeTab, reportPage, reportStatusFilter, reportSearch, reportLimit, fetchMyReports]);
+
+  const getReportStatusBadgeClass = (status = "") => {
+    const s = status.toLowerCase();
+    if (s === "resolved") return "bg-success-subtle text-success border border-success-subtle";
+    if (s === "in progress") return "bg-primary-subtle text-primary border border-primary-subtle";
+    if (s === "rejected") return "bg-danger-subtle text-danger border border-danger-subtle";
+    return "bg-warning-subtle text-warning border border-warning-subtle";
+  };
+
+  const handleOpenReportModal = async () => {
+    const token = getToken();
+    if (!token) return;
+
+    setReportGuesthouseId("");
+    setReportIssueType("");
+    setReportDescription("");
+    setReportImageFile(null);
+    setReportImagePreview("");
+    setReportSubmitError("");
+    setIsReportModalOpen(true);
+
+    if (issueTypes.length === 0 || guesthouseNames.length === 0) {
+      try {
+        setReportMetaLoading(true);
+        const [typesRes, namesRes] = await Promise.all([
+          issueTypes.length === 0 ? getReportIssueTypes(token) : Promise.resolve(null),
+          guesthouseNames.length === 0 ? getGuesthouseNames(token) : Promise.resolve(null),
+        ]);
+
+        if (typesRes?.success && Array.isArray(typesRes.data)) {
+          setIssueTypes(typesRes.data);
+        }
+        if (namesRes?.success && Array.isArray(namesRes.data)) {
+          setGuesthouseNames(namesRes.data);
+        }
+      } catch (err) {
+        setReportSubmitError(err.response?.data?.message || err.message || "");
+      } finally {
+        setReportMetaLoading(false);
+      }
+    }
+  };
+
+  const handleReportImageChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setReportImageFile(file);
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setReportImagePreview(typeof reader.result === "string" ? reader.result : "");
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmitReport = async (e) => {
+    e.preventDefault();
+    const token = getToken();
+    if (!token) return;
+
+    try {
+      setReportSubmitting(true);
+      setReportSubmitError("");
+      const formData = new FormData();
+      formData.append("guesthouse", reportGuesthouseId);
+      formData.append("issueType", reportIssueType);
+      formData.append("description", reportDescription.trim());
+      if (reportImageFile) {
+        formData.append("issueImage", reportImageFile);
+      }
+
+      const res = await submitReport(formData, token);
+      if (res?.success) {
+        setIsReportModalOpen(false);
+        setReportImageFile(null);
+        setReportImagePreview("");
+        Swal.fire({
+          icon: "success",
+          title: "Report Submitted",
+          text: res?.message || "",
+          confirmButtonColor: "#F29E4C",
+        });
+        setReportPage(1);
+        fetchMyReports(1, reportStatusFilter, reportSearch, reportLimit);
+      } else {
+        setReportSubmitError(res?.message || "");
+      }
+    } catch (err) {
+      setReportSubmitError(err.response?.data?.message || err.message || "");
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
 
   // Fetch full details for a single booking when eye icon is clicked
   const handleViewBookingDetails = async (bookingId) => {
@@ -477,8 +781,8 @@ const MyAccount = () => {
       return;
     }
 
-    if (cleanPhone.length !== 10) {
-      Swal.fire("Validation Error", "Phone number must be exactly 10 digits.", "warning");
+    if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+      Swal.fire("Validation Error", "Please enter a valid phone number.", "warning");
       return;
     }
 
@@ -649,35 +953,92 @@ const MyAccount = () => {
     });
   };
 
-  // Open Add Review & Rating Modal and fetch guesthouse list (names + ids)
-  const handleOpenReviewModal = async () => {
-    setSelectedGuestHouse({ id: "", name: "" });
-    setGuestHouseSearch("");
+  // Open Rate Us Modal for a specific booking (resolves guesthouseId from booking details if omitted in list)
+  const handleOpenBookingRateModal = async (booking, isAlreadyRated = false) => {
+    if (isAlreadyRated) return;
+    const bookingId = booking.id || booking._id;
+    let guesthouseId =
+      typeof booking.guesthouse === "string"
+        ? booking.guesthouse
+        : booking.guestHouseId ||
+          booking.guesthouseId ||
+          booking.guesthouse_id ||
+          booking.guest_house_id ||
+          booking.propertyId ||
+          booking.guesthouse?._id ||
+          booking.guesthouse?.id ||
+          booking.guestHouse?._id ||
+          booking.guestHouse?.id ||
+          "";
+    let ghName = booking.guestHouseName || booking.guesthouse?.name || "Guesthouse";
+    let ghImg = booking.guestHouseImg || "";
+
+    if (!guesthouseId && bookingId) {
+      const token = getToken();
+      if (token) {
+        try {
+          const { data } = await axios.post(
+            API_ENDPOINTS.BOOKING_DETAILS,
+            { bookingId },
+            {
+              params: { lang },
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+            }
+          );
+          const d = data?.data;
+          if (d) {
+            guesthouseId =
+              typeof d.guesthouse === "string"
+                ? d.guesthouse
+                : d.guestHouseId ||
+                  d.guesthouseId ||
+                  d.guesthouse_id ||
+                  d.guest_house_id ||
+                  d.propertyId ||
+                  d.guesthouse?._id ||
+                  d.guesthouse?.id ||
+                  d.guestHouse?._id ||
+                  d.guestHouse?.id ||
+                  "";
+            ghName = d.guestHouseName || d.guesthouse?.name || ghName;
+            ghImg = d.guestHouseImg || ghImg;
+          }
+        } catch {
+          // Fall through to unavailable alert below
+        }
+      }
+    }
+
+    if (!guesthouseId) {
+      Swal.fire(
+        "Unavailable",
+        "Guesthouse information is no longer available for this booking.",
+        "info"
+      );
+      return;
+    }
+
+    setSelectedBookingForReview({
+      bookingId,
+      guesthouseId,
+      name: ghName,
+      image: ghImg,
+      checkIn: booking.checkIn || "",
+      checkOut: booking.checkOut || "",
+    });
     setReviewRating(5);
     setReviewComment("");
     setIsReviewModalOpen(true);
-
-    try {
-      setLoadingGuestHouses(true);
-      const res = await getGuestHouses({ lang, page: 1, limit: 100 });
-      if (res?.success && Array.isArray(res.data)) {
-        setGuestHouseOptions(res.data);
-      } else {
-        setGuestHouseOptions([]);
-      }
-    } catch (err) {
-      console.error("Error fetching guesthouses for review:", err);
-      setGuestHouseOptions([]);
-    } finally {
-      setLoadingGuestHouses(false);
-    }
   };
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
 
-    if (!selectedGuestHouse.id) {
-      Swal.fire("Select Guesthouse", "Please select a guesthouse from the list.", "warning");
+    if (!selectedBookingForReview?.guesthouseId) {
+      Swal.fire("Error", "Guesthouse information is missing for this booking.", "error");
       return;
     }
 
@@ -702,15 +1063,15 @@ const MyAccount = () => {
       const { data } = await axios.post(
         API_ENDPOINTS.ADD_REVIEW,
         {
-          guestHouseId: selectedGuestHouse.id,
+          guestHouseId: selectedBookingForReview.guesthouseId,
           rating: Number(reviewRating),
-          comment: reviewComment.trim()
+          comment: reviewComment.trim(),
         },
         {
           headers: {
             Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json"
-          }
+            "Content-Type": "application/json",
+          },
         }
       );
 
@@ -718,31 +1079,43 @@ const MyAccount = () => {
         throw new Error(data?.message || "Failed to submit review");
       }
 
+      if (selectedBookingForReview.bookingId) {
+        setRatedBookingIds((prev) => {
+          const next = { ...prev, [selectedBookingForReview.bookingId]: true };
+          localStorage.setItem("rated_booking_ids", JSON.stringify(next));
+          return next;
+        });
+      }
       setIsReviewModalOpen(false);
       await fetchMyReviews();
+      fetchBookings(bookingPage, bookingStatusFilter, bookingLimit);
       Swal.fire({
         icon: "success",
         title: "Review Submitted",
         text: data?.message || "Thank you for sharing your review!",
-        confirmButtonColor: "#F29E4C"
+        confirmButtonColor: "#F29E4C",
       });
     } catch (err) {
       console.error("Add Review error:", err);
+      const errMsg = err.response?.data?.message || err.message || "Could not submit your review.";
+      if (errMsg.toLowerCase().includes("already") && selectedBookingForReview?.bookingId) {
+        setRatedBookingIds((prev) => {
+          const next = { ...prev, [selectedBookingForReview.bookingId]: true };
+          localStorage.setItem("rated_booking_ids", JSON.stringify(next));
+          return next;
+        });
+        setIsReviewModalOpen(false);
+      }
       Swal.fire({
         icon: "error",
         title: "Review Failed",
-        text: err.response?.data?.message || err.message || "Could not submit your review.",
-        confirmButtonColor: "#F29E4C"
+        text: errMsg,
+        confirmButtonColor: "#F29E4C",
       });
     } finally {
       setSubmittingReview(false);
     }
   };
-
-  const filteredGuestHouses = guestHouseOptions.filter((gh) => {
-    const ghName = (gh.name || "").toLowerCase();
-    return ghName.includes(guestHouseSearch.toLowerCase().trim());
-  });
 
   const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(
     formData.name || "User"
@@ -1010,9 +1383,9 @@ const MyAccount = () => {
                             <input
                               type="tel"
                               name="phone"
-                              maxLength={10}
+                              maxLength={15}
                               className="profile-form-control"
-                              placeholder="10-digit phone number"
+                              placeholder="Phone number"
                               value={formData.phone}
                               onChange={handleChange}
                               required
@@ -1089,19 +1462,10 @@ const MyAccount = () => {
                   </>
                 )}
 
-                {/* TAB 3: Reviews */}
+                {/* TAB 3: Reviews (Read-only list; reviews are added from Booking History) */}
                 {activeTab === "reviews" && (
                   <>
-                    <div className="profile-details-header-row">
-                      <h3 className="profile-card-title mb-0 border-0 pb-0">{t("myReviews")}</h3>
-                      <button
-                        type="button"
-                        className="btn-add-review-trigger"
-                        onClick={handleOpenReviewModal}
-                      >
-                        <i className="fa-solid fa-plus" /> {t("addReviewRating")}
-                      </button>
-                    </div>
+                    <h3 className="profile-card-title">{t("myReviews")}</h3>
 
                     {reviewsLoading ? (
                       <div className="text-center py-5">
@@ -1207,6 +1571,16 @@ const MyAccount = () => {
                                     <span> {t("perNight")}</span>
                                   </div>
                                 </div>
+                                <button
+                                  type="button"
+                                  className="wishlist-heart-toggle-btn active"
+                                  onClick={(e) => handleToggleWishlistItem(e, itemId)}
+                                  disabled={togglingWishlistId === itemId}
+                                  aria-label={t("removeFromFavorites")}
+                                  title={t("removeFromFavorites")}
+                                >
+                                  <i className="fa-solid fa-heart" />
+                                </button>
                               </Link>
                             </div>
                           );
@@ -1296,11 +1670,30 @@ const MyAccount = () => {
                       <>
                         {bookings.map((booking) => {
                           const bookingId = booking.id || booking._id;
+                          const isBookingCompleted =
+                            String(booking.status || "").trim().toLowerCase() === "completed";
+                          const isAlreadyRated = Boolean(
+                            ratedBookingIds[bookingId] ||
+                              booking.isReviewed ||
+                              booking.isRated ||
+                              booking.hasReview ||
+                              booking.reviewed ||
+                              myReviews.some(
+                                (r) =>
+                                  (r.bookingId || r.booking) &&
+                                  String(r.bookingId || r.booking) === String(bookingId)
+                              )
+                          );
                           const displayAmount = Number(
                             booking.finalAmount ?? booking.amount ?? 0
                           );
                           return (
-                            <div className="card border booking-history-card mb-3 p-3" key={bookingId}>
+                            <div
+                              className="card border booking-history-card mb-3 p-3"
+                              key={bookingId}
+                              style={{ cursor: "pointer" }}
+                              onClick={() => handleNavigateToBookingGuesthouse(booking)}
+                            >
                               <div className="row align-items-center g-3">
                                 <div className="col-md-3">
                                   <img
@@ -1319,8 +1712,20 @@ const MyAccount = () => {
                                       {booking.guestHouseName || "Guesthouse"}
                                     </h6>
                                     {booking.remainingTime && (
-                                      <span className="badge bg-light text-dark border">
-                                        {booking.remainingTime}
+                                      <span
+                                        className="badge rounded-pill px-2 py-1"
+                                        style={{
+                                          background: "#fff5ec",
+                                          color: "#c26a19",
+                                          border: "1px solid #f7d6b5",
+                                          fontSize: "11.5px",
+                                          fontWeight: 600,
+                                        }}
+                                      >
+                                        <i className="fa-regular fa-clock me-1" />
+                                        {lang === "cn"
+                                          ? `距离入住: ${booking.remainingTime}`
+                                          : `Check-in in ${booking.remainingTime}`}
                                       </span>
                                     )}
                                   </div>
@@ -1333,10 +1738,30 @@ const MyAccount = () => {
                                       {booking.guestHouseAddress}
                                     </p>
                                   )}
-                                  <small className="text-secondary d-block">
-                                    Check-in: {booking.checkIn || "-"} | Check-out:{" "}
-                                    {booking.checkOut || "-"}
-                                  </small>
+                                  <div className="d-flex align-items-center flex-wrap gap-2 my-2">
+                                    <span
+                                      className="booking-checkout-pill"
+                                      style={{
+                                        background: "#F6F1E8",
+                                        borderColor: "#eadfcd",
+                                        fontWeight: 600,
+                                      }}
+                                    >
+                                      <i className="fa-solid fa-calendar-days" /> Check-in:{" "}
+                                      {booking.checkIn || "-"}
+                                    </span>
+                                    <span
+                                      className="booking-checkout-pill"
+                                      style={{
+                                        background: "#F6F1E8",
+                                        borderColor: "#eadfcd",
+                                        fontWeight: 600,
+                                      }}
+                                    >
+                                      <i className="fa-solid fa-calendar-check" /> Check-out:{" "}
+                                      {booking.checkOut || "-"}
+                                    </span>
+                                  </div>
                                   <small className="text-muted d-block mt-1">
                                     Guests: {booking.guest ?? 0}
                                     {booking.room > 0 ? ` • Rooms: ${booking.room}` : ""}
@@ -1355,74 +1780,124 @@ const MyAccount = () => {
                                       ${displayAmount.toLocaleString()}
                                     </h6>
                                   </div>
-                                  <button
-                                    type="button"
-                                    className="booking-eye-btn"
-                                    title="View Booking Details"
-                                    aria-label="View Booking Details"
-                                    onClick={() => handleViewBookingDetails(bookingId)}
-                                  >
-                                    <i className="fa-solid fa-eye" />
-                                  </button>
+                                  <div className="d-flex align-items-center gap-2">
+                                    {isBookingCompleted && (
+                                      <button
+                                        type="button"
+                                        className={`booking-rate-btn ${isAlreadyRated ? "rated" : ""}`}
+                                        disabled={isAlreadyRated}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleOpenBookingRateModal(booking, isAlreadyRated);
+                                        }}
+                                        title={isAlreadyRated ? "Rated" : "Rate Us"}
+                                      >
+                                        <i
+                                          className={
+                                            isAlreadyRated
+                                              ? "fa-solid fa-circle-check"
+                                              : "fa-solid fa-star"
+                                          }
+                                        />
+                                        <span>{isAlreadyRated ? "Rated" : "Rate Us"}</span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="booking-eye-btn"
+                                      title="View Booking Details"
+                                      aria-label="View Booking Details"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleViewBookingDetails(bookingId);
+                                      }}
+                                    >
+                                      <i className="fa-solid fa-eye" />
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
                             </div>
                           );
                         })}
 
-                        {bookingPagination.totalPages > 1 && (
-                          <div className="booking-pagination-bar">
-                            <span className="text-muted small">
-                              Page {bookingPagination.currentPage} of {bookingPagination.totalPages} (
-                              {bookingPagination.totalItems} bookings)
-                            </span>
-                            <div className="booking-page-controls">
-                              <button
-                                type="button"
-                                className="booking-page-btn"
-                                disabled={bookingPagination.currentPage <= 1 || bookingsLoading}
-                                onClick={() => setBookingPage((prev) => Math.max(1, prev - 1))}
-                              >
-                                <i className="fa-solid fa-chevron-left" />
-                              </button>
-                              {getVisiblePageNumbers(
-                                bookingPagination.currentPage,
-                                bookingPagination.totalPages
-                              ).map((pageNum, idx, arr) => {
-                                const prevNum = arr[idx - 1];
-                                const showGap = prevNum && pageNum - prevNum > 1;
-                                return (
-                                  <React.Fragment key={pageNum}>
-                                    {showGap && <span className="px-1 text-muted">...</span>}
-                                    <button
-                                      type="button"
-                                      className={`booking-page-btn ${
-                                        bookingPagination.currentPage === pageNum ? "active" : ""
-                                      }`}
-                                      disabled={bookingsLoading}
-                                      onClick={() => setBookingPage(pageNum)}
-                                    >
-                                      {pageNum}
-                                    </button>
-                                  </React.Fragment>
-                                );
-                              })}
-                              <button
-                                type="button"
-                                className="booking-page-btn"
-                                disabled={
-                                  bookingPagination.currentPage >= bookingPagination.totalPages ||
-                                  bookingsLoading
-                                }
-                                onClick={() =>
-                                  setBookingPage((prev) =>
-                                    Math.min(bookingPagination.totalPages, prev + 1)
-                                  )
-                                }
-                              >
-                                <i className="fa-solid fa-chevron-right" />
-                              </button>
+                        {bookingPagination.totalItems > 0 && (
+                          <div className="booking-pagination-bar mb-0">
+                            <div className="d-flex align-items-center flex-wrap gap-3">
+                              <span className="pagination-info-text">
+                                Page {bookingPagination.currentPage} of {bookingPagination.totalPages} (
+                                {bookingPagination.totalItems} bookings)
+                              </span>
+                              <div className="pagination-limit-wrap">
+                                <label className="pagination-limit-label" htmlFor="booking-limit-select">
+                                  Show:
+                                </label>
+                                <select
+                                  id="booking-limit-select"
+                                  className="pagination-limit-select"
+                                  value={bookingLimit}
+                                  onChange={(e) => {
+                                    setBookingLimit(Number(e.target.value));
+                                    setBookingPage(1);
+                                  }}
+                                >
+                                  {[4, 6, 10, 20].map((num) => (
+                                    <option key={num} value={num}>
+                                      {num}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
                             </div>
+                            {bookingPagination.totalPages > 1 && (
+                              <div className="booking-page-controls">
+                                <button
+                                  type="button"
+                                  className="booking-page-btn"
+                                  disabled={bookingPagination.currentPage <= 1 || bookingsLoading}
+                                  onClick={() => setBookingPage((prev) => Math.max(1, prev - 1))}
+                                >
+                                  <i className="fa-solid fa-chevron-left" />
+                                </button>
+                                {getVisiblePageNumbers(
+                                  bookingPagination.currentPage,
+                                  bookingPagination.totalPages
+                                ).map((pageNum, idx, arr) => {
+                                  const prevNum = arr[idx - 1];
+                                  const showGap = prevNum && pageNum - prevNum > 1;
+                                  return (
+                                    <React.Fragment key={pageNum}>
+                                      {showGap && <span className="px-1 text-muted">...</span>}
+                                      <button
+                                        type="button"
+                                        className={`booking-page-btn ${
+                                          bookingPagination.currentPage === pageNum ? "active" : ""
+                                        }`}
+                                        disabled={bookingsLoading}
+                                        onClick={() => setBookingPage(pageNum)}
+                                      >
+                                        {pageNum}
+                                      </button>
+                                    </React.Fragment>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  className="booking-page-btn"
+                                  disabled={
+                                    bookingPagination.currentPage >= bookingPagination.totalPages ||
+                                    bookingsLoading
+                                  }
+                                  onClick={() =>
+                                    setBookingPage((prev) =>
+                                      Math.min(bookingPagination.totalPages, prev + 1)
+                                    )
+                                  }
+                                >
+                                  <i className="fa-solid fa-chevron-right" />
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </>
@@ -1488,45 +1963,255 @@ const MyAccount = () => {
                   </>
                 )}
 
-                {/* TAB 7: Report A Problem */}
+                {/* TAB 7: Report A Problem (List, Filters, Pagination & Add Report Modal) */}
                 {activeTab === "report" && (
                   <>
-                    <h3 className="profile-card-title">{t("reportProblem")}</h3>
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        Swal.fire({
-                          icon: "success",
-                          title: "Report Submitted",
-                          text: "Thank you for reporting. Our support team will contact you shortly.",
-                          confirmButtonColor: "#F29E4C"
-                        });
-                      }}
-                    >
-                      <div className="profile-form-group">
-                        <label className="profile-form-label">{t("subject")}</label>
-                        <input
-                          type="text"
+                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                      <h3 className="profile-card-title mb-0">{t("reportProblem")}</h3>
+                      <button
+                        type="button"
+                        className="booking-modal-primary-btn py-2 px-4"
+                        onClick={handleOpenReportModal}
+                      >
+                        <i className="fa-solid fa-plus me-1" /> Add Report
+                      </button>
+                    </div>
+
+                    {/* Search & Status Filter */}
+                    <div className="row g-2 mb-4">
+                      <div className="col-md-7">
+                        <div className="position-relative">
+                          <i
+                            className="fa-solid fa-magnifying-glass position-absolute"
+                            style={{
+                              left: "14px",
+                              top: "50%",
+                              transform: "translateY(-50%)",
+                              color: "#94a3b8",
+                              fontSize: "13.5px",
+                            }}
+                          />
+                          <input
+                            type="text"
+                            className="profile-form-control"
+                            style={{ paddingLeft: "38px" }}
+                            placeholder="Search by ticket ID, issue type or description..."
+                            value={reportSearchInput}
+                            onChange={(e) => setReportSearchInput(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="col-md-5">
+                        <select
                           className="profile-form-control"
-                          placeholder="Brief description of the issue"
-                          required
-                        />
+                          value={reportStatusFilter}
+                          onChange={(e) => {
+                            setReportStatusFilter(e.target.value);
+                            setReportPage(1);
+                          }}
+                        >
+                          <option value="all">All Status</option>
+                          <option value="Pending">Pending</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Resolved">Resolved</option>
+                          <option value="Rejected">Rejected</option>
+                        </select>
                       </div>
-                      <div className="profile-form-group">
-                        <label className="profile-form-label">{t("problemDetails")}</label>
-                        <textarea
-                          rows={5}
-                          className="profile-form-control"
-                          placeholder="Please provide details about what happened..."
-                          required
-                        />
+                    </div>
+
+                    {reportsLoading ? (
+                      <div className="text-center py-5">
+                        <div className="spinner-border text-warning mb-2" role="status">
+                          <span className="visually-hidden">Loading...</span>
+                        </div>
                       </div>
-                      <div className="profile-save-btn-wrapper">
-                        <button type="submit" className="btn-profile-save">
-                          {t("submitReport")}
-                        </button>
+                    ) : reportsError ? (
+                      <div className="alert alert-danger mb-0">{reportsError}</div>
+                    ) : reports.length === 0 ? (
+                      <div className="text-center p-4 bg-light rounded-3">
+                        <i className="fa-regular fa-flag fs-2 text-muted mb-2 d-block" />
+                        <h6 className="fw-bold mb-1">No Reports Found</h6>
+                        <p className="text-muted small mb-0">
+                          Click &ldquo;Add Report&rdquo; to submit an issue with a guesthouse.
+                        </p>
                       </div>
-                    </form>
+                    ) : (
+                      <>
+                        <div className="d-flex flex-column gap-3">
+                          {reports.map((rep) => {
+                            const repId = rep.id || rep._id;
+                            const createdDate = rep.createdAt
+                              ? new Date(rep.createdAt).toLocaleDateString(undefined, {
+                                  year: "numeric",
+                                  month: "short",
+                                  day: "numeric",
+                                })
+                              : "";
+                            return (
+                              <div className="card border booking-history-card p-3" key={repId}>
+                                <div className="d-flex align-items-start justify-content-between flex-wrap gap-2 mb-2">
+                                  <div className="d-flex align-items-center flex-wrap gap-2">
+                                    {rep.ticketId && (
+                                      <span
+                                        className="badge rounded-pill px-2 py-1"
+                                        style={{
+                                          background: "#F6F1E8",
+                                          color: "#10312F",
+                                          border: "1px solid #eadfcd",
+                                        }}
+                                      >
+                                        #{rep.ticketId}
+                                      </span>
+                                    )}
+                                    <h6 className="fw-bold mb-0" style={{ color: "#10312F" }}>
+                                      {rep.issueType}
+                                    </h6>
+                                  </div>
+                                  <span
+                                    className={`badge rounded-pill px-3 py-1 ${getReportStatusBadgeClass(
+                                      rep.status
+                                    )}`}
+                                  >
+                                    {rep.status}
+                                  </span>
+                                </div>
+
+                                {rep.guesthouse && (
+                                  <div
+                                    className="d-flex align-items-center gap-2 p-2 rounded-3 mb-2"
+                                    style={{ background: "#fcfaf7", border: "1px solid #ece5d8" }}
+                                  >
+                                    {rep.guesthouse.image && (
+                                      <img
+                                        src={rep.guesthouse.image}
+                                        alt={rep.guesthouse.name}
+                                        style={{
+                                          width: "44px",
+                                          height: "44px",
+                                          borderRadius: "8px",
+                                          objectFit: "cover",
+                                          flexShrink: 0,
+                                        }}
+                                      />
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="fw-semibold small text-dark text-truncate">
+                                        {rep.guesthouse.name}
+                                      </div>
+                                      {rep.guesthouse.address && (
+                                        <small className="text-muted d-block text-truncate">
+                                          {rep.guesthouse.address}
+                                        </small>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+
+                                <p className="text-secondary small mb-2" style={{ lineHeight: 1.5 }}>
+                                  {rep.description}
+                                </p>
+
+                                <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                  <small className="text-muted">
+                                    <i className="fa-regular fa-clock me-1" /> {createdDate}
+                                  </small>
+                                  {rep.issueImage && (
+                                    <a
+                                      href={rep.issueImage}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                                    >
+                                      <i className="fa-regular fa-image me-1" /> View Attachment
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {reportPagination.totalItems > 0 && (
+                          <div className="booking-pagination-bar mb-0">
+                            <div className="d-flex align-items-center flex-wrap gap-3">
+                              <span className="pagination-info-text">
+                                Page {reportPagination.currentPage} of {reportPagination.totalPages} (
+                                {reportPagination.totalItems} reports)
+                              </span>
+                              <div className="pagination-limit-wrap">
+                                <label className="pagination-limit-label" htmlFor="report-limit-select">
+                                  Show:
+                                </label>
+                                <select
+                                  id="report-limit-select"
+                                  className="pagination-limit-select"
+                                  value={reportLimit}
+                                  onChange={(e) => {
+                                    setReportLimit(Number(e.target.value));
+                                    setReportPage(1);
+                                  }}
+                                >
+                                  {[4, 6, 10, 20].map((num) => (
+                                    <option key={num} value={num}>
+                                      {num}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                            {reportPagination.totalPages > 1 && (
+                              <div className="booking-page-controls">
+                                <button
+                                  type="button"
+                                  className="booking-page-btn"
+                                  disabled={reportPagination.currentPage <= 1 || reportsLoading}
+                                  onClick={() => setReportPage((prev) => Math.max(1, prev - 1))}
+                                >
+                                  <i className="fa-solid fa-chevron-left" />
+                                </button>
+                                {getVisiblePageNumbers(
+                                  reportPagination.currentPage,
+                                  reportPagination.totalPages
+                                ).map((pageNum, idx, arr) => {
+                                  const prevNum = arr[idx - 1];
+                                  const showGap = prevNum && pageNum - prevNum > 1;
+                                  return (
+                                    <React.Fragment key={pageNum}>
+                                      {showGap && <span className="px-1 text-muted">...</span>}
+                                      <button
+                                        type="button"
+                                        className={`booking-page-btn ${
+                                          reportPagination.currentPage === pageNum ? "active" : ""
+                                        }`}
+                                        disabled={reportsLoading}
+                                        onClick={() => setReportPage(pageNum)}
+                                      >
+                                        {pageNum}
+                                      </button>
+                                    </React.Fragment>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  className="booking-page-btn"
+                                  disabled={
+                                    reportPagination.currentPage >= reportPagination.totalPages ||
+                                    reportsLoading
+                                  }
+                                  onClick={() =>
+                                    setReportPage((prev) =>
+                                      Math.min(reportPagination.totalPages, prev + 1)
+                                    )
+                                  }
+                                >
+                                  <i className="fa-solid fa-chevron-right" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -1535,114 +2220,125 @@ const MyAccount = () => {
         </div>
       </section>
 
-      {/* Add Review & Rating Modal */}
-      {isReviewModalOpen && (
+      {/* Rate Us Modal (Triggered from Booking History cards, no guesthouse selector) */}
+      {isReviewModalOpen && selectedBookingForReview && (
         <div
           className="modal fade show"
-          style={{ display: "block", backgroundColor: "rgba(15, 23, 42, 0.6)", zIndex: 1055 }}
+          style={{ display: "block", backgroundColor: "rgba(16, 49, 47, 0.58)", zIndex: 1055 }}
           tabIndex="-1"
           role="dialog"
         >
           <div className="modal-dialog modal-dialog-centered" role="document">
-            <div className="modal-content review-modal-card">
-              <div className="review-modal-header">
-                <div>
-                  <h4 className="mb-1 fw-bold">{t("addReviewRating")}</h4>
-                  <p className="text-muted small mb-0">
-                    Select a guesthouse and share your stay experience.
-                  </p>
+            <div className="modal-content booking-modal-card">
+              <div className="checkout-modal-header">
+                <div className="checkout-header-top">
+                  <div className="d-flex align-items-center gap-3">
+                    <span className="report-header-icon">
+                      <i className="fa-solid fa-star" />
+                    </span>
+                    <div>
+                      <h4>Rate Your Stay</h4>
+                      <p>Share your feedback for {selectedBookingForReview.name}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="checkout-close-btn"
+                    onClick={() => setIsReviewModalOpen(false)}
+                    aria-label="Close modal"
+                  >
+                    <i className="fa-solid fa-xmark" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="review-modal-close-btn"
-                  onClick={() => setIsReviewModalOpen(false)}
-                  aria-label="Close modal"
-                >
-                  <i className="fa-solid fa-xmark" />
-                </button>
               </div>
 
               <form onSubmit={handleSubmitReview}>
-                <div className="modal-body p-4">
-                  {/* Search Filter + Guesthouse Names List */}
-                  <div className="profile-form-group mb-3">
-                    <label className="profile-form-label">{t("selectGuesthouse")}</label>
-
-                    <div className="review-gh-search-wrap mb-2">
-                      <i className="fa-solid fa-magnifying-glass" />
-                      <input
-                        type="text"
-                        className="profile-form-control review-gh-search-input"
-                        placeholder={t("searchGuesthouseName")}
-                        value={guestHouseSearch}
-                        onChange={(e) => setGuestHouseSearch(e.target.value)}
+                <div className="p-4">
+                  {/* Selected Guesthouse Preview Card */}
+                  <div className="booking-checkout-banner mb-3">
+                    <div className="d-flex align-items-center gap-3 min-w-0">
+                      <img
+                        src={selectedBookingForReview.image || "assets/images/room-img/room-1.jpg"}
+                        alt={selectedBookingForReview.name}
+                        style={{
+                          width: "62px",
+                          height: "52px",
+                          objectFit: "cover",
+                          borderRadius: "10px",
+                          border: "1px solid #eadfcd",
+                          flexShrink: 0,
+                        }}
+                        onError={(e) => {
+                          e.target.onerror = null;
+                          e.target.src = "assets/images/room-img/room-1.jpg";
+                        }}
                       />
-                    </div>
-
-                    <div className="review-gh-list-box">
-                      {loadingGuestHouses ? (
-                        <div className="text-center py-3 text-muted small">
-                          <i className="fa-solid fa-spinner fa-spin me-2" />
-                          Loading guesthouses...
+                      <div className="min-w-0">
+                        <div className="booking-checkout-banner-title mb-1 text-truncate">
+                          {selectedBookingForReview.name}
                         </div>
-                      ) : filteredGuestHouses.length === 0 ? (
-                        <div className="text-center py-3 text-muted small">
-                          No guesthouses found.
-                        </div>
-                      ) : (
-                        filteredGuestHouses.map((gh) => {
-                          const ghId = gh.id || gh._id;
-                          const ghName = gh.name || "Guesthouse";
-                          const isSelected = selectedGuestHouse.id === ghId;
-                          return (
-                            <button
-                              key={ghId}
-                              type="button"
-                              className={`review-gh-option-btn ${isSelected ? "selected" : ""}`}
-                              onClick={() =>
-                                setSelectedGuestHouse({ id: ghId, name: ghName })
-                              }
-                            >
-                              <span>{ghName}</span>
-                              {isSelected && <i className="fa-solid fa-circle-check" />}
-                            </button>
-                          );
-                        })
-                      )}
+                        {(selectedBookingForReview.checkIn || selectedBookingForReview.checkOut) && (
+                          <div className="booking-checkout-meta-pills">
+                            <span className="booking-checkout-pill">
+                              <i className="fa-solid fa-calendar-days" />{" "}
+                              {selectedBookingForReview.checkIn || "-"} →{" "}
+                              {selectedBookingForReview.checkOut || "-"}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
-
-                    {selectedGuestHouse.name && (
-                      <small className="text-teal d-block mt-2 fw-semibold">
-                        Selected: {selectedGuestHouse.name}
-                      </small>
-                    )}
                   </div>
 
                   {/* Star Rating Field */}
-                  <div className="profile-form-group mb-3">
-                    <label className="profile-form-label">{t("yourRating")}</label>
-                    <div className="review-star-picker">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <button
-                          key={star}
-                          type="button"
-                          className={`review-star-btn ${star <= reviewRating ? "active" : ""}`}
-                          onClick={() => setReviewRating(star)}
-                          aria-label={`Rate ${star} stars`}
-                        >
-                          <i className={`fa-${star <= reviewRating ? "solid" : "regular"} fa-star`} />
-                        </button>
-                      ))}
-                      <span className="review-rating-text">{reviewRating} / 5</span>
+                  <div className="mb-3">
+                    <label className="report-form-label">{t("yourRating")}</label>
+                    <div
+                      className="d-flex align-items-center justify-content-between px-3 py-2 rounded-3"
+                      style={{ background: "#fcfaf7", border: "1px solid #ece5d8" }}
+                    >
+                      <div className="review-star-picker">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            className={`review-star-btn ${star <= reviewRating ? "active" : ""}`}
+                            onClick={() => setReviewRating(star)}
+                            aria-label={`Rate ${star} stars`}
+                          >
+                            <i className={`fa-${star <= reviewRating ? "solid" : "regular"} fa-star`} />
+                          </button>
+                        ))}
+                      </div>
+                      <span
+                        className="badge rounded-pill px-3 py-2"
+                        style={{
+                          background: "#F6F1E8",
+                          color: "#10312F",
+                          border: "1px solid #eadfcd",
+                          fontSize: "12.5px",
+                        }}
+                      >
+                        {reviewRating} / 5{" "}
+                        {reviewRating === 5
+                          ? "· Excellent"
+                          : reviewRating === 4
+                          ? "· Very Good"
+                          : reviewRating === 3
+                          ? "· Good"
+                          : reviewRating === 2
+                          ? "· Fair"
+                          : "· Poor"}
+                      </span>
                     </div>
                   </div>
 
                   {/* Review Comment Field */}
-                  <div className="profile-form-group mb-0">
-                    <label className="profile-form-label">{t("yourReview")}</label>
+                  <div>
+                    <label className="report-form-label">{t("yourReview")}</label>
                     <textarea
                       rows={4}
-                      className="profile-form-control"
+                      className="report-form-control"
                       placeholder="Write your experience about rooms, cleanliness, and hospitality..."
                       value={reviewComment}
                       onChange={(e) => setReviewComment(e.target.value)}
@@ -1651,10 +2347,10 @@ const MyAccount = () => {
                   </div>
                 </div>
 
-                <div className="review-modal-footer">
+                <div className="booking-modal-footer">
                   <button
                     type="button"
-                    className="btn btn-outline-secondary rounded-pill px-4"
+                    className="booking-modal-cancel-btn"
                     onClick={() => setIsReviewModalOpen(false)}
                     disabled={submittingReview}
                   >
@@ -1662,10 +2358,18 @@ const MyAccount = () => {
                   </button>
                   <button
                     type="submit"
-                    className="btn-profile-save"
+                    className="booking-modal-primary-btn"
                     disabled={submittingReview}
                   >
-                    {submittingReview ? t("submitting") : t("submitReview")}
+                    {submittingReview ? (
+                      <>
+                        <i className="fa-solid fa-spinner fa-spin me-2" /> {t("submitting")}
+                      </>
+                    ) : (
+                      <>
+                        <i className="fa-solid fa-paper-plane me-1" /> {t("submitReview")}
+                      </>
+                    )}
                   </button>
                 </div>
               </form>
@@ -1884,6 +2588,202 @@ const MyAccount = () => {
                   {t("close")}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Report Modal */}
+      {isReportModalOpen && (
+        <div
+          className="modal fade show"
+          style={{ display: "block", backgroundColor: "rgba(16, 49, 47, 0.58)", zIndex: 1055 }}
+          tabIndex="-1"
+          role="dialog"
+        >
+          <div className="modal-dialog modal-dialog-centered modal-lg" role="document">
+            <div className="modal-content booking-modal-card">
+              <div className="checkout-modal-header">
+                <div className="checkout-header-top">
+                  <div className="d-flex align-items-center gap-3">
+                    <span className="report-header-icon">
+                      <i className="fa-solid fa-headset" />
+                    </span>
+                    <div>
+                      <h4>Report an Issue</h4>
+                      <p>Tell us about your stay concern and our support team will assist you promptly.</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="checkout-close-btn"
+                    onClick={() => setIsReportModalOpen(false)}
+                    aria-label="Close report modal"
+                  >
+                    <i className="fa-solid fa-xmark" />
+                  </button>
+                </div>
+              </div>
+
+              <form onSubmit={handleSubmitReport}>
+                <div className="p-4" style={{ maxHeight: "74vh", overflowY: "auto" }}>
+                  {reportMetaLoading ? (
+                    <div className="text-center py-5">
+                      <div className="spinner-border text-warning" role="status" />
+                    </div>
+                  ) : (
+                    <div className="row g-3">
+                      <div className="col-md-6">
+                        <label className="report-form-label">
+                          <i className="fa-solid fa-hotel me-1" style={{ color: "#F29E4C" }} />
+                          Select Guesthouse
+                        </label>
+                        <select
+                          className="report-form-control"
+                          value={reportGuesthouseId}
+                          onChange={(e) => setReportGuesthouseId(e.target.value)}
+                          required
+                        >
+                          <option value="">-- Choose Guesthouse --</option>
+                          {guesthouseNames.map((gh) => {
+                            const ghId = gh._id || gh.id;
+                            return (
+                              <option key={ghId} value={ghId}>
+                                {gh.name}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+
+                      <div className="col-md-6">
+                        <label className="report-form-label">
+                          <i className="fa-solid fa-tag me-1" style={{ color: "#F29E4C" }} />
+                          Issue Type
+                        </label>
+                        <select
+                          className="report-form-control"
+                          value={reportIssueType}
+                          onChange={(e) => setReportIssueType(e.target.value)}
+                          required
+                        >
+                          <option value="">-- Choose Issue Type --</option>
+                          {issueTypes.map((typeName) => (
+                            <option key={typeName} value={typeName}>
+                              {typeName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="col-12">
+                        <label className="report-form-label">
+                          <i className="fa-solid fa-align-left me-1" style={{ color: "#F29E4C" }} />
+                          {t("problemDetails")}
+                        </label>
+                        <textarea
+                          rows={4}
+                          className="report-form-control"
+                          placeholder="Describe what happened so we can resolve it quickly..."
+                          value={reportDescription}
+                          onChange={(e) => setReportDescription(e.target.value)}
+                          required
+                        />
+                      </div>
+
+                      <div className="col-12">
+                        <label className="report-form-label">
+                          <i className="fa-regular fa-image me-1" style={{ color: "#F29E4C" }} />
+                          Screenshot / Attachment (Optional)
+                        </label>
+                        <input
+                          id="report-issue-image-input"
+                          type="file"
+                          accept="image/*"
+                          className="d-none"
+                          onChange={handleReportImageChange}
+                        />
+                        {reportImagePreview ? (
+                          <div className="report-upload-preview">
+                            <div className="d-flex align-items-center gap-3 min-w-0">
+                              <img
+                                src={reportImagePreview}
+                                alt="Issue preview"
+                                style={{
+                                  width: "76px",
+                                  height: "58px",
+                                  objectFit: "cover",
+                                  borderRadius: "10px",
+                                  border: "1px solid #eadfcd",
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <div className="min-w-0">
+                                <div className="fw-semibold small text-dark text-truncate">
+                                  {reportImageFile?.name || "Attached Image"}
+                                </div>
+                                <small className="text-muted">Ready to upload</small>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger rounded-pill px-3 flex-shrink-0"
+                              onClick={() => {
+                                setReportImageFile(null);
+                                setReportImagePreview("");
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ) : (
+                          <label htmlFor="report-issue-image-input" className="report-upload-box mb-0">
+                            <span className="report-upload-icon">
+                              <i className="fa-solid fa-cloud-arrow-up" />
+                            </span>
+                            <span className="fw-semibold small" style={{ color: "#10312F" }}>
+                              Click to upload screenshot or photo
+                            </span>
+                            <small className="text-muted">PNG, JPG, WEBP supported</small>
+                          </label>
+                        )}
+                      </div>
+
+                      {reportSubmitError && (
+                        <div className="col-12">
+                          <div className="alert alert-danger mb-0">{reportSubmitError}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="booking-modal-footer">
+                  <button
+                    type="button"
+                    className="booking-modal-cancel-btn"
+                    onClick={() => setIsReportModalOpen(false)}
+                    disabled={reportSubmitting}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="booking-modal-primary-btn"
+                    disabled={reportSubmitting || reportMetaLoading}
+                  >
+                    {reportSubmitting ? (
+                      <>
+                        <i className="fa-solid fa-spinner fa-spin me-2" /> Submitting...
+                      </>
+                    ) : (
+                      <>
+                        <i className="fa-solid fa-paper-plane me-1" /> {t("submitReport")}
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </div>

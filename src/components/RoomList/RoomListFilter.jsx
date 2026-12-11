@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Swal from "sweetalert2";
 import Header from "../Header";
 import Footer from "../Footer";
@@ -10,7 +10,8 @@ import {
     getFilterOptions,
     getIslandsByAtoll,
     toggleFavoriteGuestHouse,
-    getFavoritesList
+    getFavoritesList,
+    getPropertyTypes
 } from "../../api/guesthouseApi";
 import { useLanguage } from "../../context/LanguageContext";
 
@@ -24,6 +25,10 @@ const SORT_OPTIONS = [
 const MAX_PRICE_LIMIT = 50000;
 
 const RoomList = () => {
+    const [searchParams] = useSearchParams();
+    const activePropertyType =
+        searchParams.get("propertyType") || searchParams.get("propertyTypeId") || "";
+
     // --- State: API Data, Loading & Error ---
     const [guesthouses, setGuesthouses] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -48,7 +53,7 @@ const RoomList = () => {
     // --- State: Sort & Pagination ---
     const [selectedSort, setSelectedSort] = useState("newest");
     const [currentPage, setCurrentPage] = useState(1);
-    const itemsPerPage = 10;
+    const [itemsPerPage, setItemsPerPage] = useState(4);
 
     // --- State: Atolls, Islands, Bed Types & Facilities API Filter Options ---
     const [atollsList, setAtollsList] = useState([]);
@@ -58,6 +63,7 @@ const RoomList = () => {
     const [islandsLoading, setIslandsLoading] = useState(false);
     const [bedTypesList, setBedTypesList] = useState([]);
     const [facilitiesList, setFacilitiesList] = useState([]);
+    const [propertyTypesList, setPropertyTypesList] = useState([]);
 
     // --- State: Client-side Sidebar Refinements ---
     const [sideSearchQuery, setSideSearchQuery] = useState("");
@@ -217,6 +223,9 @@ const RoomList = () => {
             if (maxPrice < MAX_PRICE_LIMIT) {
                 params.maxPrice = maxPrice;
             }
+            if (activePropertyType) {
+                params.propertyType = activePropertyType;
+            }
 
             const res = await getGuestHouses(params);
 
@@ -224,8 +233,18 @@ const RoomList = () => {
                 const list = Array.isArray(res.data) ? res.data : [];
                 setGuesthouses(list);
                 setSearchSummary(res.searchSummary || null);
-                setTotalItems(res.pagination?.totalItems ?? res.total ?? list.length);
-                setTotalPages(res.pagination?.totalPages ?? res.totalPages ?? 1);
+                const totalCount = Number(res.pagination?.totalItems ?? res.total ?? list.length);
+                const limitCount = Number(res.pagination?.limit ?? res.limit ?? itemsPerPage);
+                const pagesCount = Math.max(
+                    1,
+                    Number(
+                        res.pagination?.totalPages ??
+                            res.totalPages ??
+                            (Math.ceil(totalCount / limitCount) || 1)
+                    )
+                );
+                setTotalItems(totalCount);
+                setTotalPages(pagesCount);
 
                 // Sync initial favorite flags if provided by API (never overwrite saved favorites with false)
                 setWishlist((prev) => {
@@ -274,8 +293,39 @@ const RoomList = () => {
         checkIn,
         checkOut,
         minPrice,
-        maxPrice
+        maxPrice,
+        activePropertyType
     ]);
+
+    // Fetch property types so heading & breadcrumbs dynamically reflect selected tab
+    useEffect(() => {
+        let isCancelled = false;
+        const loadPropertyTypes = async () => {
+            try {
+                const token = getCookie("token") || localStorage.getItem("token");
+                const validToken = token && token !== "undefined" && token !== "null" ? token : null;
+                const res = await getPropertyTypes(lang, validToken);
+                if (!isCancelled && res?.success && Array.isArray(res.data)) {
+                    setPropertyTypesList(res.data);
+                }
+            } catch (err) {
+                console.error("Error fetching property types:", err);
+            }
+        };
+        loadPropertyTypes();
+        return () => {
+            isCancelled = true;
+        };
+    }, [lang]);
+
+    const activePropertyTypeName =
+        propertyTypesList.find((pt) => String(pt.id || pt._id) === String(activePropertyType))?.name ||
+        "";
+
+    // Reset to page 1 when switching property type tab from Header
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [activePropertyType]);
 
     // Debounced fetch when filters/search/sort/page change
     useEffect(() => {
@@ -624,7 +674,7 @@ const RoomList = () => {
                     <div className="row">
                         <div className="col-xl-12 col-lg-12 col-md-12">
                             <div className="breadcrumbs-main-content">
-                                <h2>{t("guesthouseList")}</h2>
+                                <h2>{activePropertyTypeName || t("guesthouseList")}</h2>
                                 <ul>
                                     <li>
                                         <Link to="/">{t("navHome")}</Link>
@@ -632,7 +682,7 @@ const RoomList = () => {
                                     <li>
                                         <i className="fas fa-angle-right" />
                                     </li>
-                                    <li>{t("guesthouseList")}</li>
+                                    <li>{activePropertyTypeName || t("guesthouseList")}</li>
                                 </ul>
                             </div>
                         </div>
@@ -1248,7 +1298,13 @@ const RoomList = () => {
                             {/* Control Bar: Title, Count, View Mode, Sort Dropdown */}
                             <div className="room-results-control-bar">
                                 <div className="results-heading-area">
-                                    <h2>{t("availableGuesthouses")}</h2>
+                                    <h2>
+                                        {activePropertyTypeName
+                                            ? lang === "cn"
+                                                ? `可用${activePropertyTypeName}`
+                                                : `Available ${activePropertyTypeName}`
+                                            : t("availableGuesthouses")}
+                                    </h2>
                                     <span className="results-count-badge">
                                         {filteredRooms.length}{" "}
                                         {filteredRooms.length === 1 ? t("propertyShown") : t("propertiesShown")}
@@ -1438,7 +1494,13 @@ const RoomList = () => {
                                     <div className="spinner-border text-warning mb-3" role="status">
                                         <span className="visually-hidden">Loading...</span>
                                     </div>
-                                    <h3>{t("loadingGuesthouses")}</h3>
+                                    <h3>
+                                        {activePropertyTypeName
+                                            ? lang === "cn"
+                                                ? `正在加载${activePropertyTypeName}...`
+                                                : `Loading ${activePropertyTypeName}...`
+                                            : t("loadingGuesthouses")}
+                                    </h3>
                                     <p>{t("loadingGuesthousesSub")}</p>
                                 </div>
                             ) : error ? (
@@ -1461,7 +1523,13 @@ const RoomList = () => {
                                     <div className="empty-state-icon-circle">
                                         <i className="fa-solid fa-magnifying-glass-location" />
                                     </div>
-                                    <h3>{t("noGuesthousesFound")}</h3>
+                                    <h3>
+                                        {activePropertyTypeName
+                                            ? lang === "cn"
+                                                ? `未找到${activePropertyTypeName}`
+                                                : `No ${activePropertyTypeName} Found`
+                                            : t("noGuesthousesFound")}
+                                    </h3>
                                     <p>
                                         {t("noGuesthousesFoundSub")}
                                     </p>
@@ -1713,43 +1781,97 @@ const RoomList = () => {
                                 </div>
                             )}
 
-                            {/* Pagination */}
-                            {!loading && !error && totalPages > 1 && (
-                                <div className="room-list-pagination">
-                                    <span className="pagination-info-text">
-                                        Page {currentPage} of {totalPages} ({totalItems} properties)
-                                    </span>
-
-                                    <div className="pagination-buttons">
-                                        <button
-                                            type="button"
-                                            className="pagination-btn"
-                                            disabled={currentPage <= 1}
-                                            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                                        >
-                                            <i className="fa-solid fa-chevron-left" />
-                                        </button>
-
-                                        {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                                            <button
-                                                key={page}
-                                                type="button"
-                                                className={`pagination-btn ${currentPage === page ? "active" : ""}`}
-                                                onClick={() => setCurrentPage(page)}
+                            {/* Pagination (matches Booking History & Reports) */}
+                            {!loading && !error && totalItems > 0 && (
+                                <div className="booking-pagination-bar">
+                                    <div className="d-flex align-items-center flex-wrap gap-3">
+                                        <span className="pagination-info-text">
+                                            Page {currentPage} of {totalPages} ({totalItems} properties)
+                                        </span>
+                                        <div className="pagination-limit-wrap">
+                                            <label className="pagination-limit-label" htmlFor="guesthouse-limit-select">
+                                                Show:
+                                            </label>
+                                            <select
+                                                id="guesthouse-limit-select"
+                                                className="pagination-limit-select"
+                                                value={itemsPerPage}
+                                                onChange={(e) => {
+                                                    setItemsPerPage(Number(e.target.value));
+                                                    setCurrentPage(1);
+                                                }}
                                             >
-                                                {page}
-                                            </button>
-                                        ))}
-
-                                        <button
-                                            type="button"
-                                            className="pagination-btn"
-                                            disabled={currentPage >= totalPages}
-                                            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                                        >
-                                            <i className="fa-solid fa-chevron-right" />
-                                        </button>
+                                                {[4, 6, 10, 20].map((num) => (
+                                                    <option key={num} value={num}>
+                                                        {num}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
                                     </div>
+
+                                    {totalPages > 1 && (
+                                        <div className="booking-page-controls">
+                                            <button
+                                                type="button"
+                                                className="booking-page-btn"
+                                                disabled={currentPage <= 1 || loading}
+                                                onClick={() => {
+                                                    setCurrentPage((p) => Math.max(1, p - 1));
+                                                    window.scrollTo({ top: 320, behavior: "smooth" });
+                                                }}
+                                            >
+                                                <i className="fa-solid fa-chevron-left" />
+                                            </button>
+
+                                            {Array.from({ length: totalPages }, (_, i) => i + 1)
+                                                .filter(
+                                                    (p) =>
+                                                        p === 1 ||
+                                                        p === totalPages ||
+                                                        Math.abs(p - currentPage) <= 1
+                                                )
+                                                .map((page, idx, arr) => {
+                                                    const prev = arr[idx - 1];
+                                                    const showGap = prev && page - prev > 1;
+                                                    return (
+                                                        <React.Fragment key={page}>
+                                                            {showGap && (
+                                                                <span className="px-1 text-muted">...</span>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                className={`booking-page-btn ${
+                                                                    currentPage === page ? "active" : ""
+                                                                }`}
+                                                                disabled={loading}
+                                                                onClick={() => {
+                                                                    setCurrentPage(page);
+                                                                    window.scrollTo({
+                                                                        top: 320,
+                                                                        behavior: "smooth",
+                                                                    });
+                                                                }}
+                                                            >
+                                                                {page}
+                                                            </button>
+                                                        </React.Fragment>
+                                                    );
+                                                })}
+
+                                            <button
+                                                type="button"
+                                                className="booking-page-btn"
+                                                disabled={currentPage >= totalPages || loading}
+                                                onClick={() => {
+                                                    setCurrentPage((p) => Math.min(totalPages, p + 1));
+                                                    window.scrollTo({ top: 320, behavior: "smooth" });
+                                                }}
+                                            >
+                                                <i className="fa-solid fa-chevron-right" />
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>

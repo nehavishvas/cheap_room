@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import axios from 'axios';
 import Header from '../Header';
 import Footer from '../Footer';
 import FooterCopyRight from '../FooterCopyRight';
+import { API_ENDPOINTS, getApiUrl } from '../../utils/apiConfig';
+import { useLanguage } from '../../context/LanguageContext';
 
 const ContactUs = () => {
+  const { lang } = useLanguage();
   const [formData, setFormData] = useState({
     fullName: '',
     email: '',
@@ -14,6 +18,9 @@ const ContactUs = () => {
   });
 
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   // Handle form input changes
   const handleChange = (e) => {
@@ -25,20 +32,60 @@ const ContactUs = () => {
   };
 
   // Handle form submission
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    console.log('Form Submitted:', formData);
-    setIsSubmitted(true);
-    // Reset form after delay
-    setTimeout(() => {
-      setFormData({
-        fullName: '',
-        email: '',
-        phone: '',
-        subject: '',
-        message: ''
+    setSubmitError('');
+    setIsSubmitted(false);
+
+    const trimmedName = formData.fullName.trim();
+    const trimmedEmail = formData.email.trim();
+    const trimmedMessage = formData.message.trim();
+
+    if (trimmedName.length < 2) {
+      setSubmitError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (trimmedMessage.length < 5) {
+      setSubmitError('Message must be at least 5 characters.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      const payload = {
+        fullName: trimmedName,
+        email: trimmedEmail,
+        ...(formData.phone.trim() ? { phone: formData.phone.trim() } : {}),
+        ...(formData.subject.trim() ? { subject: formData.subject.trim() } : {}),
+        message: trimmedMessage,
+        lang: lang || 'en',
+      };
+
+      const contactUrl = API_ENDPOINTS.CONTACT_US || getApiUrl('/api/public/contact-us');
+      const { data } = await axios.post(contactUrl, payload, {
+        headers: { 'Content-Type': 'application/json' },
       });
-    }, 1000);
+
+      if (data?.success) {
+        setIsSubmitted(true);
+        setSuccessMessage(data?.message || '');
+        setFormData({
+          fullName: '',
+          email: '',
+          phone: '',
+          subject: '',
+          message: ''
+        });
+      } else {
+        setSubmitError(data?.message || 'Unable to send message.');
+      }
+    } catch (err) {
+      setSubmitError(
+        err.response?.data?.message || err.message || 'Unable to send message.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -205,17 +252,22 @@ const ContactUs = () => {
                   </p>
                 </div>
 
-                {/* Success Message Banner */}
+                {/* Success & Error Message Banners */}
                 {isSubmitted && (
                   <div className="contact-success-alert">
                     <i className="fa-solid fa-circle-check" />
                     <div>
                       <h5>Message Sent Successfully!</h5>
                       <p>
-                        Thank you for reaching out to CheapRoomMV. We have received your inquiry and will contact you shortly.
+                        {successMessage ||
+                          'Thank you for reaching out to CheapRoomMV. We have received your inquiry and will contact you shortly.'}
                       </p>
                     </div>
                   </div>
+                )}
+
+                {submitError && (
+                  <div className="alert alert-danger mb-3">{submitError}</div>
                 )}
 
                 <form onSubmit={handleSubmit}>
@@ -311,8 +363,20 @@ const ContactUs = () => {
 
                     {/* Submit Button */}
                     <div className="col-12">
-                      <button type="submit" className="contact-submit-btn">
-                        <i className="fa-solid fa-paper-plane" /> Send Message
+                      <button
+                        type="submit"
+                        className="contact-submit-btn"
+                        disabled={submitting}
+                      >
+                        {submitting ? (
+                          <>
+                            <i className="fa-solid fa-spinner fa-spin" /> Sending...
+                          </>
+                        ) : (
+                          <>
+                            <i className="fa-solid fa-paper-plane" /> Send Message
+                          </>
+                        )}
                       </button>
                     </div>
                   </div>

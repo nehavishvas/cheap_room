@@ -52,6 +52,11 @@ const Footer = () => {
                     </Link>
                   </li>
                   <li>
+                    <Link to="/contact-us">
+                      <i className="fa-solid fa-angle-right" /> {t("navContact")}
+                    </Link>
+                  </li>
+                  <li>
                     <Link to="/room-list">
                       <i className="fa-solid fa-angle-right" /> {t("footerMaldives")}
                     </Link>
@@ -139,7 +144,7 @@ const Footer = () => {
                   <h5>{t("footerFollowUs")}</h5>
                   <div className="footer-social-icons">
                     <a
-                      href="https://facebook.com"
+                      href="https://www.facebook.com/cheaproomsmv"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="social-icon-btn"
@@ -148,7 +153,7 @@ const Footer = () => {
                       <i className="fa-brands fa-facebook-f" />
                     </a>
                     <a
-                      href="https://twitter.com"
+                      href="https://www.twitter.com/cheaproomsmv/"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="social-icon-btn"
@@ -157,7 +162,7 @@ const Footer = () => {
                       <i className="fa-brands fa-x-twitter" />
                     </a>
                     <a
-                      href="https://instagram.com"
+                      href="https://www.instagram.com/cheaproomsmv/"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="social-icon-btn"
@@ -166,13 +171,22 @@ const Footer = () => {
                       <i className="fa-brands fa-instagram" />
                     </a>
                     <a
-                      href="https://linkedin.com"
+                      href="https://www.linkedin.com/in/cheap-rooms-mv-private-limited-b9356a455/"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="social-icon-btn"
                       aria-label="LinkedIn"
                     >
                       <i className="fa-brands fa-linkedin-in" />
+                    </a>
+                    <a
+                      href="https://www.tiktok.com/@cheaproomsmv"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="social-icon-btn"
+                      aria-label="TikTok"
+                    >
+                      <i className="fa-brands fa-tiktok" />
                     </a>
                   </div>
                 </div>

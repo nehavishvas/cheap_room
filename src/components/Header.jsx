@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { getCookie, removeCookie } from "../utils/cookieUtils";
+import axios from "axios";
+import { getCookie, setCookie, removeCookie } from "../utils/cookieUtils";
+import { API_ENDPOINTS } from "../utils/apiConfig";
 import { useLanguage } from "../context/LanguageContext";
+import { getPropertyTypes } from "../api/guesthouseApi";
 
 const isValidAuthVal = (val) => Boolean(val && val !== "undefined" && val !== "null");
 
@@ -36,6 +39,7 @@ const Header = () => {
   const { lang: selectedLang, setLanguage, t } = useLanguage();
   const [isLangOpen, setIsLangOpen] = useState(false);
   const langRef = useRef(null);
+  const [propertyTypes, setPropertyTypes] = useState([]);
 
   // Sync auth state on mount and when storage / authChange fires
   useEffect(() => {
@@ -55,6 +59,41 @@ const Header = () => {
     };
   }, [location.pathname]);
 
+  // Ensure profile photo is synced in Header right after login even if login API omits profileImage
+  useEffect(() => {
+    if (!isLoggedIn || userAvatar) return;
+    const token = getCookie("token") || localStorage.getItem("token");
+    if (!isValidAuthVal(token)) return;
+
+    let isCancelled = false;
+    axios
+      .post(
+        API_ENDPOINTS.PROFILE,
+        {},
+        {
+          params: { lang: selectedLang },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+        }
+      )
+      .then((res) => {
+        if (isCancelled) return;
+        const img = res.data?.data?.profileImage;
+        if (img) {
+          localStorage.setItem("profileImage", img);
+          setCookie("profileImage", img, 7);
+          setUserAvatar(img);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [isLoggedIn, userAvatar, selectedLang]);
+
   // Close dropdowns on click outside
   useEffect(() => {
     const handleOutsideClick = (e) => {
@@ -68,6 +107,27 @@ const Header = () => {
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
+
+  // Fetch dynamic property type tabs for Header navigation
+  useEffect(() => {
+    let isCancelled = false;
+    const loadPropertyTypes = async () => {
+      try {
+        const token = getCookie("token") || localStorage.getItem("token");
+        const validToken = isValidAuthVal(token) ? token : null;
+        const res = await getPropertyTypes(selectedLang, validToken);
+        if (!isCancelled && res?.success && Array.isArray(res.data)) {
+          setPropertyTypes(res.data.filter((item) => item.status !== false));
+        }
+      } catch (err) {
+        console.error("Property types fetch error:", err);
+      }
+    };
+    loadPropertyTypes();
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedLang, isLoggedIn]);
 
   const handleLanguageChange = (langCode) => {
     setLanguage(langCode);
@@ -94,11 +154,33 @@ const Header = () => {
     navigate("/login");
   };
 
+  const currentPropertyType = new URLSearchParams(location.search).get("propertyType") || "";
+
+  const getPropertyTypeOrder = (pt) => {
+    const key = `${pt?.name_en || ""} ${pt?.name || ""} ${pt?.slug || ""}`.toLowerCase();
+    if (key.includes("island")) return 0;
+    if (key.includes("apartment")) return 1;
+    if (key.includes("safari")) return 2;
+    if (key.includes("resort") && !key.includes("resortss")) return 3;
+    if (key.includes("guest")) return 4;
+    return 5;
+  };
+
+  const sortedPropertyTypes = [...propertyTypes].sort(
+    (a, b) => getPropertyTypeOrder(a) - getPropertyTypeOrder(b)
+  );
+
   const navLinks = [
     { path: "/", label: t("navHome") },
-    { path: "/about-us", label: t("navAbout") },
-    { path: "/room-list", label: t("navGuesthouse") },
-    { path: "/contact-us", label: t("navContact") },
+    { path: "/room-list", label: t("navGuesthouse"), isAllStays: true },
+    ...sortedPropertyTypes.map((pt) => {
+      const ptId = pt.id || pt._id;
+      return {
+        path: `/room-list?propertyType=${ptId}`,
+        label: pt.name,
+        propertyTypeId: ptId,
+      };
+    }),
   ];
 
   return (
@@ -126,9 +208,14 @@ const Header = () => {
           <div className={`collapse navbar-collapse ${isNavCollapsed ? "" : "show"}`} id="modernNavbarNav">
             <ul className="navbar-nav mx-auto modern-nav">
               {navLinks.map((link) => {
-                const isActive =
-                  location.pathname === link.path ||
-                  (link.path === "/room-list" && location.pathname === "/room-list-filter");
+                const isRoomListRoute =
+                  location.pathname === "/room-list" ||
+                  location.pathname === "/room-list-filter";
+                const isActive = link.propertyTypeId
+                  ? isRoomListRoute && currentPropertyType === link.propertyTypeId
+                  : link.isAllStays
+                  ? isRoomListRoute && !currentPropertyType
+                  : location.pathname === link.path;
                 return (
                   <li className="nav-item" key={link.path}>
                     <Link
@@ -233,53 +320,11 @@ const Header = () => {
                           onClick={() => setIsProfileOpen(false)}
                         >
                           <span className="dropdown-item-icon">
-                            <i className="fa-solid fa-user" />
+                            <i className="fa-solid fa-user-gear" />
                           </span>
-                          <span className="dropdown-item-title">{t("myAccount")}</span>
-                        </Link>
-
-                        <Link
-                          to="/wallet"
-                          className="header-dropdown-item"
-                          onClick={() => setIsProfileOpen(false)}
-                        >
-                          <span className="dropdown-item-icon">
-                            <i className="fa-solid fa-wallet" />
+                          <span className="dropdown-item-title">
+                            {selectedLang === "cn" ? "管理账户" : "Manage Account"}
                           </span>
-                          <span className="dropdown-item-title">{t("wallet")}</span>
-                        </Link>
-
-                        <Link
-                          to="/booking-history"
-                          className="header-dropdown-item"
-                          onClick={() => setIsProfileOpen(false)}
-                        >
-                          <span className="dropdown-item-icon">
-                            <i className="fa-solid fa-briefcase" />
-                          </span>
-                          <span className="dropdown-item-title">{t("bookingHistory")}</span>
-                        </Link>
-
-                        <Link
-                          to="/reviews"
-                          className="header-dropdown-item"
-                          onClick={() => setIsProfileOpen(false)}
-                        >
-                          <span className="dropdown-item-icon">
-                            <i className="fa-solid fa-comments" />
-                          </span>
-                          <span className="dropdown-item-title">{t("reviews")}</span>
-                        </Link>
-
-                        <Link
-                          to="/notifications"
-                          className="header-dropdown-item"
-                          onClick={() => setIsProfileOpen(false)}
-                        >
-                          <span className="dropdown-item-icon">
-                            <i className="fa-solid fa-bell" />
-                          </span>
-                          <span className="dropdown-item-title">{t("notification")}</span>
                         </Link>
 
                         <button
