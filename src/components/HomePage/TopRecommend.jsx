@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
+import { useCurrency } from '../../context/CurrencyContext';
 import { getCookie } from '../../utils/cookieUtils';
 import {
   getRecommendedGuestHouses,
@@ -14,7 +15,7 @@ const getAuthToken = () => {
   return token && token !== "undefined" && token !== "null" ? token : null;
 };
 
-const RoomCard = ({ item, t, isLiked, onToggleFavorite, favLoading }) => {
+const RoomCard = ({ item, t, currencySymbol, isLiked, onToggleFavorite, favLoading }) => {
   const itemId = item.id || item._id;
   const imgSrc =
     item.primaryImage ||
@@ -65,7 +66,7 @@ const RoomCard = ({ item, t, isLiked, onToggleFavorite, favLoading }) => {
 
           {/* Price Tag */}
           <div className="room-card-price-tag">
-            <span className="price-amount">${priceVal.toLocaleString()}</span>
+            <span className="price-amount">{currencySymbol}{priceVal.toLocaleString()}</span>
             <small className="price-unit">{t("perNight")}</small>
           </div>
         </div>
@@ -139,6 +140,7 @@ const RoomCard = ({ item, t, isLiked, onToggleFavorite, favLoading }) => {
 
 const RoomRecommendation = () => {
   const { lang, t } = useLanguage();
+  const { currencySymbol } = useCurrency();
   const navigate = useNavigate();
 
   const [atollTabs, setAtollTabs] = useState([]);
@@ -317,6 +319,7 @@ const RoomRecommendation = () => {
                   key={id}
                   item={item}
                   t={t}
+                  currencySymbol={currencySymbol}
                   isLiked={Boolean(wishlistMap[id])}
                   favLoading={Boolean(favLoadingMap[id])}
                   onToggleFavorite={handleToggleFavorite}

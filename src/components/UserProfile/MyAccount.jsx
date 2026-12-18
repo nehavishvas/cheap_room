@@ -5,9 +5,20 @@ import Header from "../Header";
 import Footer from "../Footer";
 import FooterCopyRight from "../FooterCopyRight";
 import Swal from "sweetalert2";
-import { API_ENDPOINTS } from "../../utils/apiConfig";
+import { API_ENDPOINTS, API_BASE_URL } from "../../utils/apiConfig";
 import { getCookie, setCookie, removeCookie } from "../../utils/cookieUtils";
 import { toggleFavoriteGuestHouse } from "../../api/guesthouseApi";
+import {
+  getMyActivityBookings,
+  cancelMyActivityBooking,
+} from "../../api/activitiesApi";
+import {
+  getCustomerNotifications,
+  markNotificationAsRead,
+  deleteNotification,
+  deleteAllNotifications,
+  getNotificationNewCount,
+} from "../../api/notificationsApi";
 import {
   getReportIssueTypes,
   getGuesthouseNames,
@@ -15,9 +26,15 @@ import {
   submitReport,
 } from "../../api/reportApi";
 import { useLanguage } from "../../context/LanguageContext";
+import {
+  useCurrency,
+  saveUserCurrencyInfo,
+  clearUserCurrencyInfo,
+} from "../../context/CurrencyContext";
 
 const MyAccount = () => {
   const { lang, t } = useLanguage();
+  const { currencySymbol } = useCurrency();
   const navigate = useNavigate();
   const location = useLocation();
   const fileInputRef = useRef(null);
@@ -26,8 +43,14 @@ const MyAccount = () => {
   const [activeTab, setActiveTab] = useState("profile");
 
   useEffect(() => {
+    const tabParam = new URLSearchParams(location.search).get("tab");
     if (location.pathname === "/wallet") {
       setActiveTab("wallet");
+    } else if (
+      location.pathname === "/activity-bookings" ||
+      tabParam === "activity-bookings"
+    ) {
+      setActiveTab("activity-bookings");
     } else if (location.pathname === "/booking-history") {
       setActiveTab("history");
     } else if (location.pathname === "/reviews") {
@@ -37,7 +60,7 @@ const MyAccount = () => {
     } else {
       setActiveTab("profile");
     }
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   const getToken = () => {
     const token = getCookie("token") || localStorage.getItem("token");
@@ -50,6 +73,7 @@ const MyAccount = () => {
     name: "",
     email: "",
     phone: "",
+    countryCode: "",
     address: "",
     role: "",
     status: ""
@@ -63,6 +87,11 @@ const MyAccount = () => {
     oldPassword: "",
     newPassword: "",
     confirmPassword: ""
+  });
+  const [showPasswords, setShowPasswords] = useState({
+    old: false,
+    new: false,
+    confirm: false
   });
   const [savingPassword, setSavingPassword] = useState(false);
 
@@ -101,6 +130,37 @@ const MyAccount = () => {
     totalItems: 0,
     limit: 4,
   });
+
+  // Activities Booking History state
+  const [activityBookings, setActivityBookings] = useState([]);
+  const [activityBookingsLoading, setActivityBookingsLoading] = useState(false);
+  const [activityBookingsError, setActivityBookingsError] = useState("");
+  const [activityStatusFilter, setActivityStatusFilter] = useState("");
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityLimit, setActivityLimit] = useState(10);
+  const [activityPagination, setActivityPagination] = useState({
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0,
+    limit: 10,
+  });
+  const [cancellingActivityId, setCancellingActivityId] = useState(null);
+
+  // Notifications state (APIs #81 - #85)
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [notificationsError, setNotificationsError] = useState("");
+  const [notificationPage, setNotificationPage] = useState(1);
+  const [notificationLimit, setNotificationLimit] = useState(10);
+  const [notificationPagination, setNotificationPagination] = useState({
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0,
+    limit: 10,
+  });
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+  const [actionNotificationId, setActionNotificationId] = useState(null);
+  const [deletingAllNotifications, setDeletingAllNotifications] = useState(false);
 
   // Booking Details Modal state
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
@@ -153,6 +213,7 @@ const MyAccount = () => {
       localStorage.setItem("profileImage", userObj.profileImage);
       setCookie("profileImage", userObj.profileImage, 7);
     }
+    saveUserCurrencyInfo(userObj);
     window.dispatchEvent(new Event("authChange"));
   };
 
@@ -161,7 +222,11 @@ const MyAccount = () => {
     const token = getToken();
     if (!token) {
       setProfileLoading(false);
-      navigate("/login");
+      navigate(
+        `/login?redirect=${encodeURIComponent(
+          `${location.pathname}${location.search}`
+        )}`
+      );
       return;
     }
 
@@ -185,6 +250,7 @@ const MyAccount = () => {
           name: u.name || "",
           email: u.email || "",
           phone: u.phone || "",
+          countryCode: u.countryCode || u.country?.countryCode || "",
           address: u.address || "",
           role: u.role || "",
           status: u.status || ""
@@ -205,7 +271,7 @@ const MyAccount = () => {
     } finally {
       setProfileLoading(false);
     }
-  }, [navigate, lang]);
+  }, [navigate, lang, location.pathname, location.search]);
 
   useEffect(() => {
     fetchMyProfile();
@@ -458,6 +524,352 @@ const MyAccount = () => {
       fetchBookings(bookingPage, bookingStatusFilter, bookingLimit);
     }
   }, [activeTab, bookingPage, bookingStatusFilter, bookingLimit, fetchBookings]);
+
+  // Fetch logged-in customer's activity bookings list (API #62)
+  const fetchActivityBookings = useCallback(
+    async (pageNum = 1, statusVal = "", limitVal = 10) => {
+      const token = getToken();
+      if (!token) return;
+
+      try {
+        setActivityBookingsLoading(true);
+        setActivityBookingsError("");
+        const data = await getMyActivityBookings(
+          {
+            page: pageNum,
+            limit: limitVal,
+            status: statusVal,
+          },
+          token
+        );
+
+        if (data?.success) {
+          const list = Array.isArray(data.data) ? data.data : [];
+          const totalItems = Number(
+            data.pagination?.total ?? data.pagination?.totalItems ?? data.total ?? list.length
+          );
+          const limitNum = Number(data.pagination?.limit ?? data.limit ?? limitVal);
+          const totalPages = Number(
+            data.pagination?.totalPages ??
+              data.totalPages ??
+              (Math.ceil(totalItems / limitNum) || 1)
+          );
+          const currentPage = Number(
+            data.pagination?.page ?? data.pagination?.currentPage ?? data.page ?? pageNum
+          );
+
+          setActivityBookings(list);
+          setActivityPagination({
+            currentPage,
+            totalPages: Math.max(1, totalPages),
+            totalItems,
+            limit: limitNum,
+          });
+        } else {
+          setActivityBookings([]);
+          setActivityBookingsError(
+            data?.message || "Failed to load activity bookings."
+          );
+        }
+      } catch (err) {
+        console.error("Get Activity Bookings error:", err);
+        setActivityBookings([]);
+        setActivityBookingsError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to load activity bookings."
+        );
+      } finally {
+        setActivityBookingsLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (activeTab === "activity-bookings") {
+      fetchActivityBookings(activityPage, activityStatusFilter, activityLimit);
+    }
+  }, [
+    activeTab,
+    activityPage,
+    activityStatusFilter,
+    activityLimit,
+    fetchActivityBookings,
+  ]);
+
+  const handleCancelActivityBooking = async (e, bookingId) => {
+    e.stopPropagation();
+    const token = getToken();
+    if (!token || !bookingId || cancellingActivityId) return;
+
+    const result = await Swal.fire({
+      title: "Cancel Activity Booking?",
+      input: "text",
+      inputLabel: "Reason for cancellation",
+      inputPlaceholder: "e.g., Change of plans",
+      inputValue: "Change of plans",
+      showCancelButton: true,
+      confirmButtonText: "Yes, Cancel Booking",
+      confirmButtonColor: "#dc2626",
+      cancelButtonText: "Keep Booking",
+      inputValidator: (value) => {
+        if (!value || !value.trim()) {
+          return "Please enter a cancellation reason.";
+        }
+        return null;
+      },
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      setCancellingActivityId(bookingId);
+      const res = await cancelMyActivityBooking(
+        { bookingId, reason: result.value.trim() },
+        token
+      );
+      if (res?.success) {
+        Swal.fire({
+          icon: "success",
+          title: "Booking Cancelled",
+          text: res.message || "Your activity booking has been cancelled.",
+          confirmButtonColor: "#F29E4C",
+        });
+        fetchActivityBookings(activityPage, activityStatusFilter, activityLimit);
+      } else {
+        Swal.fire({
+          icon: "error",
+          title: "Cancellation Failed",
+          text: res?.message || "Unable to cancel this booking.",
+          confirmButtonColor: "#F29E4C",
+        });
+      }
+    } catch (err) {
+      Swal.fire({
+        icon: "error",
+        title: "Cancellation Failed",
+        text:
+          err.response?.data?.message ||
+          err.message ||
+          "Unable to cancel this booking.",
+        confirmButtonColor: "#F29E4C",
+      });
+    } finally {
+      setCancellingActivityId(null);
+    }
+  };
+
+  const resolveActivityImage = (imgPath) => {
+    if (!imgPath) return "assets/images/aboutsImg/milaidhoo-maldives.jpg";
+    if (imgPath.startsWith("http://") || imgPath.startsWith("https://")) {
+      return imgPath;
+    }
+    const cleanBase = API_BASE_URL.replace(/\/$/, "");
+    const cleanPath = imgPath.startsWith("/") ? imgPath : `/${imgPath}`;
+    return `${cleanBase}${cleanPath}`;
+  };
+
+  // Fetch unread notification count for sidebar badge (API #85)
+  const fetchUnreadNotificationCount = useCallback(async (force = false) => {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const res = await getNotificationNewCount(token, force);
+      if (res?.success) {
+        setUnreadNotificationsCount(Number(res.unreadCount ?? 0));
+      }
+    } catch {
+      // Ignore badge count error
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchUnreadNotificationCount(false);
+  }, [fetchUnreadNotificationCount]);
+
+  // Fetch paginated customer notifications (API #81)
+  const fetchNotificationsList = useCallback(
+    async (pageNum = 1, limitVal = 10) => {
+      const token = getToken();
+      if (!token) return;
+
+      try {
+        setNotificationsLoading(true);
+        setNotificationsError("");
+        const res = await getCustomerNotifications(
+          { page: pageNum, limit: limitVal },
+          token
+        );
+
+        if (res?.success) {
+          const list = Array.isArray(res.data) ? res.data : [];
+          const totalItems = Number(res.total ?? res.count ?? list.length);
+          const limitNum = Number(res.limit ?? limitVal);
+          const totalPages = Number(
+            res.totalPages ?? (Math.ceil(totalItems / limitNum) || 1)
+          );
+          const currentPage = Number(res.page ?? pageNum);
+
+          setNotifications(list);
+          if (res.unreadCount !== undefined) {
+            setUnreadNotificationsCount(Number(res.unreadCount));
+          }
+          setNotificationPagination({
+            currentPage,
+            totalPages: Math.max(1, totalPages),
+            totalItems,
+            limit: limitNum,
+          });
+        } else {
+          setNotifications([]);
+          setNotificationsError(
+            res?.message || "Failed to load notifications."
+          );
+        }
+      } catch (err) {
+        console.error("Get Notifications error:", err);
+        setNotifications([]);
+        setNotificationsError(
+          err.response?.data?.message ||
+            err.message ||
+            "Failed to load notifications."
+        );
+      } finally {
+        setNotificationsLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (activeTab === "notifications") {
+      fetchNotificationsList(notificationPage, notificationLimit);
+    }
+  }, [activeTab, notificationPage, notificationLimit, fetchNotificationsList]);
+
+  const handleMarkNotificationRead = async (notificationId) => {
+    const token = getToken();
+    if (!token || !notificationId || actionNotificationId) return;
+
+    try {
+      setActionNotificationId(notificationId);
+      const res = await markNotificationAsRead(notificationId, token);
+      if (res?.success) {
+        setNotifications((prev) =>
+          prev.map((n) =>
+            (n.id || n._id) === notificationId ? { ...n, isRead: true } : n
+          )
+        );
+        setUnreadNotificationsCount((prev) => Math.max(0, prev - 1));
+        window.dispatchEvent(new Event("notificationsChange"));
+      }
+    } catch (err) {
+      console.error("Mark notification read error:", err);
+    } finally {
+      setActionNotificationId(null);
+    }
+  };
+
+  const handleDeleteSingleNotification = async (e, notificationId) => {
+    e.stopPropagation();
+    const token = getToken();
+    if (!token || !notificationId || actionNotificationId) return;
+
+    try {
+      setActionNotificationId(notificationId);
+      const res = await deleteNotification(notificationId, token);
+      if (res?.success) {
+        const target = notifications.find(
+          (n) => (n.id || n._id) === notificationId
+        );
+        if (target && !target.isRead) {
+          setUnreadNotificationsCount((prev) => Math.max(0, prev - 1));
+        }
+        window.dispatchEvent(new Event("notificationsChange"));
+        fetchNotificationsList(notificationPage, notificationLimit);
+      } else {
+        Swal.fire({
+          icon: "error",
+          title: "Delete Failed",
+          text: res?.message || "Unable to delete notification.",
+          confirmButtonColor: "#F29E4C",
+        });
+      }
+    } catch (err) {
+      Swal.fire({
+        icon: "error",
+        title: "Delete Failed",
+        text:
+          err.response?.data?.message ||
+          err.message ||
+          "Unable to delete notification.",
+        confirmButtonColor: "#F29E4C",
+      });
+    } finally {
+      setActionNotificationId(null);
+    }
+  };
+
+  const handleDeleteAllNotifications = async () => {
+    const token = getToken();
+    if (!token || deletingAllNotifications || notifications.length === 0) return;
+
+    const confirmRes = await Swal.fire({
+      title: "Clear All Notifications?",
+      text: "This will permanently delete all your notifications.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#dc2626",
+      confirmButtonText: "Yes, Delete All",
+      cancelButtonText: "Cancel",
+    });
+
+    if (!confirmRes.isConfirmed) return;
+
+    try {
+      setDeletingAllNotifications(true);
+      const res = await deleteAllNotifications(token);
+      if (res?.success) {
+        setNotifications([]);
+        setUnreadNotificationsCount(0);
+        setNotificationPagination({
+          currentPage: 1,
+          totalPages: 1,
+          totalItems: 0,
+          limit: notificationLimit,
+        });
+        setNotificationPage(1);
+        window.dispatchEvent(new Event("notificationsChange"));
+        Swal.fire({
+          icon: "success",
+          title: "Cleared",
+          text: res.message || "All notifications deleted successfully.",
+          confirmButtonColor: "#F29E4C",
+        });
+      }
+    } catch (err) {
+      Swal.fire({
+        icon: "error",
+        title: "Error",
+        text:
+          err.response?.data?.message ||
+          err.message ||
+          "Unable to delete notifications.",
+        confirmButtonColor: "#F29E4C",
+      });
+    } finally {
+      setDeletingAllNotifications(false);
+    }
+  };
+
+  const getNotificationIconClass = (type = "") => {
+    const tLower = String(type).toLowerCase();
+    if (tLower.includes("booking")) return "fa-calendar-check";
+    if (tLower.includes("payment") || tLower.includes("wallet")) return "fa-credit-card";
+    if (tLower.includes("promo") || tLower.includes("offer")) return "fa-tag";
+    return "fa-bell";
+  };
 
   // Fetch logged-in customer's submitted reports with status filter, search & pagination
   const fetchMyReports = useCallback(
@@ -942,6 +1354,7 @@ const MyAccount = () => {
         removeCookie("role");
         removeCookie("user");
         removeCookie("profileImage");
+        clearUserCurrencyInfo();
         localStorage.removeItem("token");
         localStorage.removeItem("name");
         localStorage.removeItem("id");
@@ -1244,13 +1657,32 @@ const MyAccount = () => {
                   <li className="profile-nav-item">
                     <button
                       type="button"
-                      className={`profile-nav-btn ${activeTab === "notifications" ? "active" : ""}`}
+                      className={`profile-nav-btn d-flex align-items-center justify-content-between ${
+                        activeTab === "notifications" ? "active" : ""
+                      }`}
                       onClick={() => setActiveTab("notifications")}
                     >
-                      <span className="profile-nav-icon">
-                        <i className="fa-solid fa-bell" />
+                      <span className="d-flex align-items-center">
+                        <span className="profile-nav-icon">
+                          <i className="fa-solid fa-bell" />
+                        </span>
+                        {t("notification")}
                       </span>
-                      {t("notification")}
+                      {unreadNotificationsCount > 0 && (
+                        <span
+                          className="badge rounded-pill ms-2"
+                          style={{
+                            backgroundColor: "#F29E4C",
+                            color: "#fff",
+                            fontSize: "11px",
+                            padding: "4px 8px",
+                          }}
+                        >
+                          {unreadNotificationsCount > 99
+                            ? "99+"
+                            : unreadNotificationsCount}
+                        </span>
+                      )}
                     </button>
                   </li>
 
@@ -1264,6 +1696,21 @@ const MyAccount = () => {
                         <i className="fa-solid fa-briefcase" />
                       </span>
                       {t("bookingHistory")}
+                    </button>
+                  </li>
+
+                  <li className="profile-nav-item">
+                    <button
+                      type="button"
+                      className={`profile-nav-btn ${
+                        activeTab === "activity-bookings" ? "active" : ""
+                      }`}
+                      onClick={() => setActiveTab("activity-bookings")}
+                    >
+                      <span className="profile-nav-icon">
+                        <i className="fa-solid fa-compass" />
+                      </span>
+                      {t("activityBookingsTitle")}
                     </button>
                   </li>
 
@@ -1380,16 +1827,32 @@ const MyAccount = () => {
                         <div className="row">
                           <div className="col-md-6 profile-form-group">
                             <label className="profile-form-label">{t("phoneNumber")}</label>
-                            <input
-                              type="tel"
-                              name="phone"
-                              maxLength={15}
-                              className="profile-form-control"
-                              placeholder="Phone number"
-                              value={formData.phone}
-                              onChange={handleChange}
-                              required
-                            />
+                            <div className="d-flex align-items-center gap-2">
+                              {formData.countryCode && (
+                                <span
+                                  className="profile-form-control d-inline-flex align-items-center justify-content-center fw-semibold flex-shrink-0"
+                                  style={{
+                                    width: "auto",
+                                    minWidth: "68px",
+                                    backgroundColor: "#f8fafc",
+                                    color: "#1e293b",
+                                  }}
+                                  title="Country Code"
+                                >
+                                  {formData.countryCode}
+                                </span>
+                              )}
+                              <input
+                                type="tel"
+                                name="phone"
+                                maxLength={15}
+                                className="profile-form-control"
+                                placeholder="Phone number"
+                                value={formData.phone}
+                                onChange={handleChange}
+                                required
+                              />
+                            </div>
                           </div>
 
                           <div className="col-md-6 profile-form-group">
@@ -1567,7 +2030,7 @@ const MyAccount = () => {
                                 <div className="wishlist-profile-info">
                                   <h6 className="wishlist-profile-name">{item.name}</h6>
                                   <div className="wishlist-profile-price">
-                                    ${Number(item.price || 0).toLocaleString()}
+                                    {currencySymbol}{Number(item.price || 0).toLocaleString()}
                                     <span> {t("perNight")}</span>
                                   </div>
                                 </div>
@@ -1593,25 +2056,289 @@ const MyAccount = () => {
                 {/* TAB 4: Notifications */}
                 {activeTab === "notifications" && (
                   <>
-                    <h3 className="profile-card-title">Notifications</h3>
-                    <div className="list-group">
-                      <div className="list-group-item list-group-item-action d-flex gap-3 py-3">
-                        <i className="fa-solid fa-bell text-sunset mt-1" style={{ color: "#F29E4C" }} />
-                        <div>
-                          <h6 className="mb-0">Booking Confirmed!</h6>
-                          <p className="mb-0 text-muted small">Your booking at Bandos Maldives Resort has been confirmed.</p>
-                          <small className="text-secondary">2 hours ago</small>
-                        </div>
+                    <div className="profile-details-header-row">
+                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                        <h3 className="profile-card-title mb-0 border-0 pb-0">
+                          {t("notifications", "Notifications")}
+                        </h3>
+                        {unreadNotificationsCount > 0 && (
+                          <span
+                            className="badge rounded-pill px-3 py-1"
+                            style={{
+                              backgroundColor: "#fff7ed",
+                              color: "#ea580c",
+                              border: "1px solid #fed7aa",
+                              fontSize: "12px",
+                            }}
+                          >
+                            {unreadNotificationsCount} {t("unreadWord")}
+                          </span>
+                        )}
                       </div>
-                      <div className="list-group-item list-group-item-action d-flex gap-3 py-3">
-                        <i className="fa-solid fa-tag text-sunset mt-1" style={{ color: "#F29E4C" }} />
-                        <div>
-                          <h6 className="mb-0">Special Promotion</h6>
-                          <p className="mb-0 text-muted small">Enjoy up to 25% off on water villas this weekend.</p>
-                          <small className="text-secondary">Yesterday</small>
-                        </div>
-                      </div>
+
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
+                          disabled={deletingAllNotifications}
+                          onClick={handleDeleteAllNotifications}
+                        >
+                          <i className="fa-regular fa-trash-can me-1" />
+                          {deletingAllNotifications
+                            ? t("clearingNotifs")
+                            : t("clearAllNotifs")}
+                        </button>
+                      )}
                     </div>
+
+                    {notificationsLoading ? (
+                      <div className="text-center py-5">
+                        <div className="spinner-border text-warning mb-2" role="status">
+                          <span className="visually-hidden">Loading...</span>
+                        </div>
+                        <p className="text-muted mb-0">Loading notifications...</p>
+                      </div>
+                    ) : notificationsError ? (
+                      <div className="text-center p-4 bg-light rounded-3">
+                        <i className="fa-regular fa-circle-exclamation fs-2 text-muted mb-2 d-block" />
+                        <h6 className="fw-bold mb-1">Unable to Load Notifications</h6>
+                        <p className="text-muted small mb-0">{notificationsError}</p>
+                      </div>
+                    ) : notifications.length === 0 ? (
+                      <div className="text-center p-5 bg-light rounded-3">
+                        <i
+                          className="fa-regular fa-bell-slash fs-1 mb-3 d-block"
+                          style={{ color: "#94a3b8" }}
+                        />
+                        <h6 className="fw-bold mb-1" style={{ color: "#1e293b" }}>
+                          {t("noNotificationsYet")}
+                        </h6>
+                        <p className="text-muted small mb-0">
+                          {t("noNotificationsSub")}
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="d-flex flex-column gap-3">
+                          {notifications.map((item) => {
+                            const notifId = item.id || item._id;
+                            const isUnread = !item.isRead;
+                            const formattedDate = item.createdAt
+                              ? new Date(item.createdAt).toLocaleDateString(undefined, {
+                                  year: "numeric",
+                                  month: "short",
+                                  day: "numeric",
+                                })
+                              : "";
+                            const displayTime = [formattedDate, item.time]
+                              .filter(Boolean)
+                              .join(" • ");
+
+                            return (
+                              <div
+                                key={notifId}
+                                className="card border rounded-4 p-3"
+                                style={{
+                                  backgroundColor: isUnread ? "#fffaf5" : "#ffffff",
+                                  borderColor: isUnread ? "#fed7aa" : "#e2e8f0",
+                                  cursor: isUnread ? "pointer" : "default",
+                                }}
+                                onClick={() => {
+                                  if (isUnread) handleMarkNotificationRead(notifId);
+                                }}
+                              >
+                                <div className="d-flex justify-content-between align-items-start gap-3">
+                                  <div className="d-flex align-items-start gap-3">
+                                    <div
+                                      className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
+                                      style={{
+                                        width: "40px",
+                                        height: "40px",
+                                        backgroundColor: isUnread ? "#F29E4C" : "#f1f5f9",
+                                        color: isUnread ? "#ffffff" : "#64748b",
+                                      }}
+                                    >
+                                      <i
+                                        className={`fa-solid ${getNotificationIconClass(
+                                          item.type
+                                        )}`}
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                        <h6
+                                          className="fw-bold mb-0"
+                                          style={{ color: "#1e293b" }}
+                                        >
+                                          {item.title || "Notification"}
+                                        </h6>
+                                        {isUnread && (
+                                          <span
+                                            className="badge rounded-pill"
+                                            style={{
+                                              backgroundColor: "#F29E4C",
+                                              color: "#fff",
+                                              fontSize: "10px",
+                                            }}
+                                          >
+                                            {t("newBadge")}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="text-secondary small mb-1">
+                                        {item.message}
+                                      </p>
+                                      {displayTime && (
+                                        <small className="text-muted">
+                                          <i className="fa-regular fa-clock me-1" />
+                                          {displayTime}
+                                        </small>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="d-flex align-items-center gap-2 flex-shrink-0">
+                                    {isUnread && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-warning rounded-pill px-3 fw-semibold"
+                                        style={{
+                                          borderColor: "#F29E4C",
+                                          color: "#ea580c",
+                                          fontSize: "12px",
+                                        }}
+                                        disabled={actionNotificationId === notifId}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleMarkNotificationRead(notifId);
+                                        }}
+                                      >
+                                        {t("markReadBtn")}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-outline-danger rounded-circle d-flex align-items-center justify-content-center"
+                                      style={{ width: "32px", height: "32px" }}
+                                      title="Delete notification"
+                                      disabled={actionNotificationId === notifId}
+                                      onClick={(e) =>
+                                        handleDeleteSingleNotification(e, notifId)
+                                      }
+                                    >
+                                      <i className="fa-regular fa-trash-can" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {(notificationPagination.totalPages > 1 ||
+                          notificationPagination.totalItems > 0) && (
+                          <div className="booking-pagination-wrap mt-4">
+                            <div className="d-flex align-items-center flex-wrap gap-3">
+                              <span className="booking-pagination-info">
+                                {t("showingPage")} {notificationPagination.currentPage}{" "}
+                                {t("of")} {notificationPagination.totalPages} (
+                                {notificationPagination.totalItems} {t("total")})
+                              </span>
+                              <div className="pagination-limit-wrap">
+                                <label
+                                  htmlFor="notification-limit-select"
+                                  className="pagination-limit-label"
+                                >
+                                  {t("perPage")}
+                                </label>
+                                <select
+                                  id="notification-limit-select"
+                                  className="pagination-limit-select"
+                                  value={notificationLimit}
+                                  onChange={(e) => {
+                                    setNotificationLimit(Number(e.target.value));
+                                    setNotificationPage(1);
+                                  }}
+                                >
+                                  {[4, 6, 10, 20].map((num) => (
+                                    <option key={num} value={num}>
+                                      {num}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            {notificationPagination.totalPages > 1 && (
+                              <div className="booking-page-controls">
+                                <button
+                                  type="button"
+                                  className="booking-page-btn"
+                                  disabled={
+                                    notificationPagination.currentPage <= 1 ||
+                                    notificationsLoading
+                                  }
+                                  onClick={() =>
+                                    setNotificationPage((prev) =>
+                                      Math.max(1, prev - 1)
+                                    )
+                                  }
+                                >
+                                  <i className="fa-solid fa-chevron-left" />
+                                </button>
+                                {getVisiblePageNumbers(
+                                  notificationPagination.currentPage,
+                                  notificationPagination.totalPages
+                                ).map((pageNum, idx, arr) => {
+                                  const prevNum = arr[idx - 1];
+                                  const showGap = prevNum && pageNum - prevNum > 1;
+                                  return (
+                                    <React.Fragment key={pageNum}>
+                                      {showGap && (
+                                        <span className="px-1 text-muted">...</span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className={`booking-page-btn ${
+                                          notificationPagination.currentPage ===
+                                          pageNum
+                                            ? "active"
+                                            : ""
+                                        }`}
+                                        disabled={notificationsLoading}
+                                        onClick={() => setNotificationPage(pageNum)}
+                                      >
+                                        {pageNum}
+                                      </button>
+                                    </React.Fragment>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  className="booking-page-btn"
+                                  disabled={
+                                    notificationPagination.currentPage >=
+                                      notificationPagination.totalPages ||
+                                    notificationsLoading
+                                  }
+                                  onClick={() =>
+                                    setNotificationPage((prev) =>
+                                      Math.min(
+                                        notificationPagination.totalPages,
+                                        prev + 1
+                                      )
+                                    )
+                                  }
+                                >
+                                  <i className="fa-solid fa-chevron-right" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
                   </>
                 )}
 
@@ -1777,7 +2504,7 @@ const MyAccount = () => {
                                       className="fw-bold mb-0"
                                       style={{ color: "#F29E4C" }}
                                     >
-                                      ${displayAmount.toLocaleString()}
+                                      {currencySymbol}{displayAmount.toLocaleString()}
                                     </h6>
                                   </div>
                                   <div className="d-flex align-items-center gap-2">
@@ -1905,6 +2632,306 @@ const MyAccount = () => {
                   </>
                 )}
 
+                {/* TAB 5B: Activities Booking History */}
+                {activeTab === "activity-bookings" && (
+                  <>
+                    <div className="profile-details-header-row">
+                      <h3 className="profile-card-title mb-0 border-0 pb-0">
+                        {t("activityBookingsTitle")}
+                        {activityPagination.totalItems > 0 && (
+                          <span className="text-muted fs-6 fw-normal ms-2">
+                            ({activityPagination.totalItems})
+                          </span>
+                        )}
+                      </h3>
+                      <select
+                        className="form-select form-select-sm"
+                        style={{ width: "auto", minWidth: "150px" }}
+                        value={activityStatusFilter}
+                        onChange={(e) => {
+                          setActivityStatusFilter(e.target.value);
+                          setActivityPage(1);
+                        }}
+                      >
+                        <option value="">{t("allStatus")}</option>
+                        <option value="pending">{t("statusPending")}</option>
+                        <option value="confirmed">{t("statusConfirmed")}</option>
+                        <option value="completed">{t("statusCompleted")}</option>
+                        <option value="cancelled">{t("statusCancelled")}</option>
+                      </select>
+                    </div>
+
+                    {activityBookingsLoading ? (
+                      <div className="text-center py-5">
+                        <div className="spinner-border text-warning mb-2" role="status">
+                          <span className="visually-hidden">Loading...</span>
+                        </div>
+                        <p className="text-muted mb-0">Loading activity bookings...</p>
+                      </div>
+                    ) : activityBookingsError ? (
+                      <div className="text-center p-4 bg-light rounded-3">
+                        <i className="fa-regular fa-circle-exclamation fs-2 text-muted mb-2 d-block" />
+                        <h6 className="fw-bold mb-1">Unable to Load Activity Bookings</h6>
+                        <p className="text-muted small mb-0">{activityBookingsError}</p>
+                      </div>
+                    ) : activityBookings.length === 0 ? (
+                      <div className="text-center p-4 bg-light rounded-3">
+                        <i className="fa-solid fa-compass fs-2 text-muted mb-2 d-block" />
+                        <h6 className="fw-bold mb-1">{t("noActivityBookings")}</h6>
+                        <p className="text-muted small mb-0">
+                          {t("noActivityBookingsSub")}
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        {activityBookings.map((item) => {
+                          const bookingId = item._id || item.id;
+                          const activityObj = item.activity || {};
+                          const pkgObj = item.package || {};
+                          const providerObj = item.provider || {};
+                          const actId = activityObj._id || activityObj.id;
+                          const imgSrc = resolveActivityImage(
+                            Array.isArray(activityObj.images) &&
+                              activityObj.images.length > 0
+                              ? activityObj.images[0]
+                              : ""
+                          );
+                          const statusLower = String(item.status || "").toLowerCase();
+                          const statusBadgeClass =
+                            statusLower === "confirmed" || statusLower === "completed"
+                              ? "bg-success"
+                              : statusLower === "cancelled"
+                              ? "bg-danger"
+                              : "bg-warning text-dark";
+                          const canCancel =
+                            statusLower !== "cancelled" && statusLower !== "completed";
+                          const canPayNow =
+                            statusLower === "pending" &&
+                            item.paymentStatus === "pending" &&
+                            Boolean(item.bmlPaymentUrl);
+
+                          return (
+                            <div
+                              className="card border booking-history-card mb-3 p-3"
+                              key={bookingId}
+                              style={{ cursor: actId ? "pointer" : "default" }}
+                              onClick={() => {
+                                if (actId) navigate(`/activity-details?id=${actId}`);
+                              }}
+                            >
+                              <div className="row align-items-center g-3">
+                                <div className="col-md-3">
+                                  <img
+                                    src={imgSrc}
+                                    alt={activityObj.name || "Activity"}
+                                    className="booking-history-thumb"
+                                    onError={(e) => {
+                                      e.target.onerror = null;
+                                      e.target.src = "assets/images/aboutsImg/milaidhoo-maldives.jpg";
+                                    }}
+                                  />
+                                </div>
+
+                                <div className="col-md-6">
+                                  <h6 className="fw-bold mb-1">
+                                    {activityObj.name || "Island Activity"}
+                                  </h6>
+                                  {pkgObj.name && (
+                                    <div className="small fw-semibold mb-1" style={{ color: "#ea580c" }}>
+                                      {pkgObj.name}
+                                      {pkgObj.duration ? ` • ${pkgObj.duration}` : ""}
+                                    </div>
+                                  )}
+                                  {activityObj.address && (
+                                    <p className="text-muted small mb-2">
+                                      <i className="fa-solid fa-location-dot me-1 text-warning" />
+                                      {activityObj.address}
+                                    </p>
+                                  )}
+
+                                  <div className="d-flex flex-wrap gap-2 mb-2">
+                                    {item.bookingDate && (
+                                      <span className="booking-date-pill">
+                                        <i className="fa-regular fa-calendar" />
+                                        {item.bookingDate}
+                                      </span>
+                                    )}
+                                    {item.timeSlot && (
+                                      <span className="booking-date-pill">
+                                        <i className="fa-regular fa-clock" />
+                                        {item.timeSlot}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="text-muted small">
+                                    People: {item.numberOfPeople || 1} ({item.bookingType || "individual"}) •{" "}
+                                    Payment: {item.paymentStatus || "pending"}
+                                    {providerObj.name ? ` • Provider: ${providerObj.name}` : ""}
+                                  </div>
+                                </div>
+
+                                <div className="col-md-3 text-md-end d-flex flex-column align-items-md-end gap-2">
+                                  <div>
+                                    <span className={`badge ${statusBadgeClass} text-capitalize mb-1`}>
+                                      {item.status || "pending"}
+                                    </span>
+                                    <div className="fw-bold fs-5" style={{ color: "#F29E4C" }}>
+                                      {item.currency === "MVR" ? "MVR " : "$"}
+                                      {Number(item.finalAmount ?? item.amount ?? 0)}
+                                    </div>
+                                  </div>
+
+                                  <div className="d-flex flex-wrap justify-content-md-end gap-2">
+                                    {canPayNow && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm text-white rounded-pill px-3 fw-semibold"
+                                        style={{ backgroundColor: "#F29E4C" }}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const sessionData = {
+                                            type: "activity",
+                                            bookingId,
+                                            transactionId: item.bmlTransactionId || "",
+                                            activityId: actId || "",
+                                          };
+                                          localStorage.setItem(
+                                            "bml_pending_payment",
+                                            JSON.stringify(sessionData)
+                                          );
+                                          sessionStorage.setItem(
+                                            "bml_pending_payment",
+                                            JSON.stringify(sessionData)
+                                          );
+                                          window.location.href = item.bmlPaymentUrl;
+                                        }}
+                                      >
+                                        {t("payNowBtn")}
+                                      </button>
+                                    )}
+
+                                    {canCancel && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold"
+                                        disabled={cancellingActivityId === bookingId}
+                                        onClick={(e) =>
+                                          handleCancelActivityBooking(e, bookingId)
+                                        }
+                                      >
+                                        {cancellingActivityId === bookingId
+                                          ? t("cancellingBtn")
+                                          : t("cancelBtn")}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {(activityPagination.totalPages > 1 ||
+                          activityPagination.totalItems > 0) && (
+                          <div className="booking-pagination-wrap">
+                            <div className="d-flex align-items-center flex-wrap gap-3">
+                              <span className="booking-pagination-info">
+                                {t("showingPage")} {activityPagination.currentPage}{" "}
+                                {t("of")} {activityPagination.totalPages} (
+                                {activityPagination.totalItems} {t("total")})
+                              </span>
+                              <div className="pagination-limit-wrap">
+                                <label
+                                  htmlFor="activity-limit-select"
+                                  className="pagination-limit-label"
+                                >
+                                  {t("perPage")}
+                                </label>
+                                <select
+                                  id="activity-limit-select"
+                                  className="pagination-limit-select"
+                                  value={activityLimit}
+                                  onChange={(e) => {
+                                    setActivityLimit(Number(e.target.value));
+                                    setActivityPage(1);
+                                  }}
+                                >
+                                  {[4, 6, 10, 20].map((num) => (
+                                    <option key={num} value={num}>
+                                      {num}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            {activityPagination.totalPages > 1 && (
+                              <div className="booking-page-controls">
+                                <button
+                                  type="button"
+                                  className="booking-page-btn"
+                                  disabled={
+                                    activityPagination.currentPage <= 1 ||
+                                    activityBookingsLoading
+                                  }
+                                  onClick={() =>
+                                    setActivityPage((prev) => Math.max(1, prev - 1))
+                                  }
+                                >
+                                  <i className="fa-solid fa-chevron-left" />
+                                </button>
+                                {getVisiblePageNumbers(
+                                  activityPagination.currentPage,
+                                  activityPagination.totalPages
+                                ).map((pageNum, idx, arr) => {
+                                  const prevNum = arr[idx - 1];
+                                  const showGap = prevNum && pageNum - prevNum > 1;
+                                  return (
+                                    <React.Fragment key={pageNum}>
+                                      {showGap && (
+                                        <span className="px-1 text-muted">...</span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className={`booking-page-btn ${
+                                          activityPagination.currentPage === pageNum
+                                            ? "active"
+                                            : ""
+                                        }`}
+                                        disabled={activityBookingsLoading}
+                                        onClick={() => setActivityPage(pageNum)}
+                                      >
+                                        {pageNum}
+                                      </button>
+                                    </React.Fragment>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  className="booking-page-btn"
+                                  disabled={
+                                    activityPagination.currentPage >=
+                                      activityPagination.totalPages ||
+                                    activityBookingsLoading
+                                  }
+                                  onClick={() =>
+                                    setActivityPage((prev) =>
+                                      Math.min(activityPagination.totalPages, prev + 1)
+                                    )
+                                  }
+                                >
+                                  <i className="fa-solid fa-chevron-right" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+
                 {/* TAB 6: Change Password */}
                 {activeTab === "password" && (
                   <>
@@ -1912,42 +2939,88 @@ const MyAccount = () => {
                     <form onSubmit={handleSavePassword}>
                       <div className="profile-form-group">
                         <label className="profile-form-label">{t("currentPassword")}</label>
-                        <input
-                          type="password"
-                          name="oldPassword"
-                          className="profile-form-control"
-                          placeholder="Enter current password"
-                          value={passwords.oldPassword}
-                          onChange={handlePasswordChange}
-                          required
-                        />
+                        <div className="position-relative">
+                          <input
+                            type={showPasswords.old ? "text" : "password"}
+                            name="oldPassword"
+                            className="profile-form-control"
+                            style={{ paddingRight: "42px" }}
+                            placeholder="Enter current password"
+                            value={passwords.oldPassword}
+                            onChange={handlePasswordChange}
+                            required
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-link position-absolute top-50 end-0 translate-middle-y text-muted text-decoration-none px-3"
+                            onClick={() =>
+                              setShowPasswords((prev) => ({ ...prev, old: !prev.old }))
+                            }
+                            aria-label="Toggle current password visibility"
+                          >
+                            <i className={`fa-solid ${showPasswords.old ? "fa-eye-slash" : "fa-eye"}`} />
+                          </button>
+                        </div>
                       </div>
                       <div className="row">
                         <div className="col-md-6 profile-form-group">
                           <label className="profile-form-label">{t("newPassword")}</label>
-                          <input
-                            type="password"
-                            name="newPassword"
-                            className="profile-form-control"
-                            placeholder="Enter new password"
-                            value={passwords.newPassword}
-                            onChange={handlePasswordChange}
-                            minLength={6}
-                            required
-                          />
+                          <div className="position-relative">
+                            <input
+                              type={showPasswords.new ? "text" : "password"}
+                              name="newPassword"
+                              className="profile-form-control"
+                              style={{ paddingRight: "42px" }}
+                              placeholder="Enter new password"
+                              value={passwords.newPassword}
+                              onChange={handlePasswordChange}
+                              minLength={6}
+                              required
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-link position-absolute top-50 end-0 translate-middle-y text-muted text-decoration-none px-3"
+                              onClick={() =>
+                                setShowPasswords((prev) => ({ ...prev, new: !prev.new }))
+                              }
+                              aria-label="Toggle new password visibility"
+                            >
+                              <i className={`fa-solid ${showPasswords.new ? "fa-eye-slash" : "fa-eye"}`} />
+                            </button>
+                          </div>
                         </div>
                         <div className="col-md-6 profile-form-group">
                           <label className="profile-form-label">{t("confirmNewPassword")}</label>
-                          <input
-                            type="password"
-                            name="confirmPassword"
-                            className="profile-form-control"
-                            placeholder="Confirm new password"
-                            value={passwords.confirmPassword}
-                            onChange={handlePasswordChange}
-                            minLength={6}
-                            required
-                          />
+                          <div className="position-relative">
+                            <input
+                              type={showPasswords.confirm ? "text" : "password"}
+                              name="confirmPassword"
+                              className="profile-form-control"
+                              style={{ paddingRight: "42px" }}
+                              placeholder="Confirm new password"
+                              value={passwords.confirmPassword}
+                              onChange={handlePasswordChange}
+                              minLength={6}
+                              required
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-link position-absolute top-50 end-0 translate-middle-y text-muted text-decoration-none px-3"
+                              onClick={() =>
+                                setShowPasswords((prev) => ({
+                                  ...prev,
+                                  confirm: !prev.confirm,
+                                }))
+                              }
+                              aria-label="Toggle confirm password visibility"
+                            >
+                              <i
+                                className={`fa-solid ${
+                                  showPasswords.confirm ? "fa-eye-slash" : "fa-eye"
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
                       </div>
                       <div className="profile-save-btn-wrapper">
@@ -2488,26 +3561,26 @@ const MyAccount = () => {
                       <h6 className="fw-bold mb-2">{t("priceSummary")}</h6>
                       <div className="booking-detail-row">
                         <span className="text-muted">{t("roomAmount")}</span>
-                        <span>${Number(bookingDetails.amount || 0).toLocaleString()}</span>
+                        <span>{currencySymbol}{Number(bookingDetails.amount || 0).toLocaleString()}</span>
                       </div>
                       <div className="booking-detail-row">
                         <span className="text-muted">{t("cleaningFee")}</span>
-                        <span>${Number(bookingDetails.cleaningFee || 0).toLocaleString()}</span>
+                        <span>{currencySymbol}{Number(bookingDetails.cleaningFee || 0).toLocaleString()}</span>
                       </div>
                       <div className="booking-detail-row">
                         <span className="text-muted">{t("taxAmount")}</span>
-                        <span>${Number(bookingDetails.taxAmount || 0).toLocaleString()}</span>
+                        <span>{currencySymbol}{Number(bookingDetails.taxAmount || 0).toLocaleString()}</span>
                       </div>
                       {Number(bookingDetails.discount || 0) > 0 && (
                         <div className="booking-detail-row text-success">
                           <span>{t("discount")}</span>
-                          <span>-${Number(bookingDetails.discount || 0).toLocaleString()}</span>
+                          <span>-{currencySymbol}{Number(bookingDetails.discount || 0).toLocaleString()}</span>
                         </div>
                       )}
                       <div className="booking-detail-row pt-2">
                         <span className="fw-bold">{t("finalTotal")}</span>
                         <span className="fw-bold fs-6" style={{ color: "#F29E4C" }}>
-                          ${Number(bookingDetails.finalAmount || 0).toLocaleString()}
+                          {currencySymbol}{Number(bookingDetails.finalAmount || 0).toLocaleString()}
                         </span>
                       </div>
                     </div>

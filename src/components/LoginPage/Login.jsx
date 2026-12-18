@@ -8,6 +8,7 @@ import FooterCopyRight from "../FooterCopyRight";
 import { API_ENDPOINTS } from "../../utils/apiConfig";
 import { setCookie } from "../../utils/cookieUtils";
 import { useLanguage } from "../../context/LanguageContext";
+import { saveUserCurrencyInfo } from "../../context/CurrencyContext";
 
 const Login = () => {
   const { lang, t } = useLanguage();
@@ -62,8 +63,9 @@ const Login = () => {
       const userName = user?.name || "";
       const userEmail = user?.email || "";
       let userImage = user?.profileImage || user?.image || user?.avatar || "";
+      let profileData = null;
 
-      if (!userImage && token) {
+      if ((!userImage || !user?.countryCode) && token) {
         try {
           const profileRes = await axios.post(
             API_ENDPOINTS.PROFILE,
@@ -76,7 +78,10 @@ const Login = () => {
               },
             }
           );
-          userImage = profileRes.data?.data?.profileImage || "";
+          profileData = profileRes.data?.data || null;
+          if (!userImage) {
+            userImage = profileData?.profileImage || "";
+          }
         } catch {
           // Ignore profile fetch error on login
         }
@@ -103,6 +108,8 @@ const Login = () => {
         localStorage.setItem("profileImage", userImage);
         setCookie("profileImage", userImage, 7);
       }
+      saveUserCurrencyInfo({ ...(user || {}), ...(profileData || {}) });
+      sessionStorage.setItem("profilePhotoChecked", "1");
       window.dispatchEvent(new Event("authChange"));
 
       Swal.fire("Success", "Logged in successfully!", "success");
@@ -194,34 +201,41 @@ const Login = () => {
                       </div>
 
                       <span className="auth-hero-pill">
-                        <i className="fa-solid fa-umbrella-beach me-1" /> MALDIVES MEMBER ACCESS
+                        <i className="fa-solid fa-umbrella-beach me-1" /> {t("loginHeroPill")}
                       </span>
 
-                      <h1 className="auth-hero-title">Welcome Back to Maldives Paradise</h1>
+                      <h1 className="auth-hero-title">{t("loginHeroTitle")}</h1>
                       <p className="auth-hero-desc">
-                        Sign in to access your bookings, saved island wishlists, and unlock exclusive member discounts for your next tropical stay.
+                        {t("loginHeroDesc")}
                       </p>
 
                       <ul className="auth-hero-perks">
                         <li className="auth-hero-perk-item">
                           <i className="fa-solid fa-circle-check" />
-                          <span>Direct local island guesthouse rates guaranteed</span>
+                          <span>{t("loginPerk1")}</span>
                         </li>
                         <li className="auth-hero-perk-item">
                           <i className="fa-solid fa-circle-check" />
-                          <span>Speedboat transfers &amp; island coordination</span>
+                          <span>{t("loginPerk2")}</span>
                         </li>
                         <li className="auth-hero-perk-item">
                           <i className="fa-solid fa-circle-check" />
-                          <span>24/7 dedicated on-island concierge assistance</span>
+                          <span>{t("loginPerk3")}</span>
                         </li>
                       </ul>
                     </div>
 
                     <div className="auth-hero-switch-box">
-                      <p className="auth-hero-switch-text">New to CheapRoomMV?</p>
-                      <Link to="/signup" className="auth-hero-switch-btn">
-                        <span>Create Account</span>
+                      <p className="auth-hero-switch-text">{t("newToPlatform")}</p>
+                      <Link
+                        to={
+                          redirectTarget
+                            ? `/signup?redirect=${encodeURIComponent(redirectTarget)}`
+                            : "/signup"
+                        }
+                        className="auth-hero-switch-btn"
+                      >
+                        <span>{t("createAccount")}</span>
                         <i className="fa-solid fa-arrow-right" />
                       </Link>
                     </div>
@@ -233,10 +247,10 @@ const Login = () => {
               <div className="col-lg-6 col-md-12">
                 <div className="auth-form-pane">
                   <div className="auth-form-header">
-                    <span className="auth-form-badge">SIGN IN</span>
-                    <h2 className="auth-form-title">Access Your Account</h2>
+                    <span className="auth-form-badge">{t("signIn")}</span>
+                    <h2 className="auth-form-title">{t("accessYourAccount")}</h2>
                     <p className="auth-form-subtitle">
-                      Enter your registered email address or phone number to continue.
+                      {t("loginSubtitle")}
                     </p>
                   </div>
 
@@ -244,7 +258,7 @@ const Login = () => {
                     {/* Identifier Input */}
                     <div className="auth-field-group">
                       <label className="auth-field-label" htmlFor="identifier">
-                        Email Address or Phone Number
+                        {t("emailOrPhoneLabel")}
                       </label>
                       <div className="auth-input-wrapper">
                         <i className="fa-regular fa-envelope input-leading-icon" />
@@ -254,7 +268,7 @@ const Login = () => {
                           value={identifier}
                           onChange={(e) => setIdentifier(e.target.value)}
                           className="auth-input-control"
-                          placeholder="name@example.com or +960 779-1234"
+                          placeholder={t("emailOrPhonePlaceholder")}
                           required
                         />
                       </div>
@@ -263,7 +277,7 @@ const Login = () => {
                     {/* Password Input */}
                     <div className="auth-field-group">
                       <label className="auth-field-label" htmlFor="password">
-                        Password
+                        {t("passwordLabel")}
                       </label>
                       <div className="auth-input-wrapper">
                         <i className="fa-solid fa-lock input-leading-icon" />
@@ -273,7 +287,7 @@ const Login = () => {
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           className="auth-input-control"
-                          placeholder="Enter your password"
+                          placeholder={t("enterPasswordPlaceholder")}
                           ref={passwordInputRef}
                           required
                         />
@@ -296,10 +310,10 @@ const Login = () => {
                           checked={rememberMe}
                           onChange={(e) => setRememberMe(e.target.checked)}
                         />
-                        <span>Remember Me</span>
+                        <span>{t("rememberMe")}</span>
                       </label>
                       <Link to="/forgot-password" className="auth-forgot-link">
-                        <i className="fa-solid fa-key" /> Forgot Password?
+                        <i className="fa-solid fa-key" /> {t("forgotPasswordLink")}
                       </Link>
                     </div>
 
@@ -307,18 +321,18 @@ const Login = () => {
                     <button type="submit" className="auth-submit-btn" disabled={loading}>
                       {loading ? (
                         <>
-                          <i className="fa-solid fa-spinner fa-spin" /> Signing In...
+                          <i className="fa-solid fa-spinner fa-spin" /> {t("signingInBtn")}
                         </>
                       ) : (
                         <>
-                          <i className="fa-solid fa-right-to-bracket" /> Sign In
+                          <i className="fa-solid fa-right-to-bracket" /> {t("signIn")}
                         </>
                       )}
                     </button>
 
                     {/* Social Divider */}
                     <div className="auth-social-divider">
-                      <span>or continue with</span>
+                      <span>{t("orContinueWith")}</span>
                     </div>
 
                     {/* Social Buttons */}
@@ -352,9 +366,15 @@ const Login = () => {
 
                     {/* Bottom Prompt */}
                     <p className="auth-bottom-prompt">
-                      Don't have an account yet?
-                      <Link to="/signup">
-                        Sign Up Free <i className="fa-solid fa-arrow-right ms-1" />
+                      {t("noAccountYet")}{" "}
+                      <Link
+                        to={
+                          redirectTarget
+                            ? `/signup?redirect=${encodeURIComponent(redirectTarget)}`
+                            : "/signup"
+                        }
+                      >
+                        {t("signUpFree")} <i className="fa-solid fa-arrow-right ms-1" />
                       </Link>
                     </p>
                   </form>

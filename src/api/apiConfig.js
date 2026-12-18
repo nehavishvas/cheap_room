@@ -4,7 +4,8 @@
 // ========================================================
  
 // 1. Local Server URL
-export const API_BASE_URL = "http://192.168.1.34:5050";
+// export const API_BASE_URL = "http://192.168.1.34:5050";
 
 // 2. Live / Staging Server URL (Active)
-// export const API_BASE_URL = "https://mobappssolutiondevelopment.com/agoda_app";
+export const API_BASE_URL = "https://mobappssolutiondevelopment.com/agoda_app";
+        

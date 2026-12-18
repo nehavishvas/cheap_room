@@ -14,6 +14,7 @@ import {
     getPropertyTypes
 } from "../../api/guesthouseApi";
 import { useLanguage } from "../../context/LanguageContext";
+import { useCurrency } from "../../context/CurrencyContext";
 
 const SORT_OPTIONS = [
     { key: "sortNewest", value: "newest" },
@@ -34,17 +35,18 @@ const RoomList = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const { lang, t } = useLanguage();
+    const { currencySymbol } = useCurrency();
     const [searchSummary, setSearchSummary] = useState(null);
     const [totalItems, setTotalItems] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
 
     // --- State: Top Search & Query Params ---
     const [topSearchQuery, setTopSearchQuery] = useState("");
-    const [checkIn, setCheckIn] = useState("");
-    const [checkOut, setCheckOut] = useState("");
-    const [rooms, setRooms] = useState(1);
-    const [adults, setAdults] = useState(2);
-    const [children, setChildren] = useState(0);
+    const [checkIn, setCheckIn] = useState(() => searchParams.get("checkIn") || "");
+    const [checkOut, setCheckOut] = useState(() => searchParams.get("checkOut") || "");
+    const [rooms, setRooms] = useState(() => Number(searchParams.get("rooms")) || 1);
+    const [adults, setAdults] = useState(() => Number(searchParams.get("adults")) || 2);
+    const [children, setChildren] = useState(() => Number(searchParams.get("children")) || 0);
 
     // --- State: Price Range ---
     const [minPrice, setMinPrice] = useState(0);
@@ -97,6 +99,13 @@ const RoomList = () => {
     const [viewMode, setViewMode] = useState("list");
     const [wishlist, setWishlist] = useState({});
     const [favoriteLoading, setFavoriteLoading] = useState({});
+    const hasInitialUrlFilters = Boolean(
+        searchParams.get("atollId") ||
+        searchParams.get("islandId") ||
+        searchParams.get("bedTypeId")
+    );
+    const [filtersHydrated, setFiltersHydrated] = useState(!hasInitialUrlFilters);
+    const loadedAtollKeyRef = useRef("");
 
     const toggleCollapse = (key) => {
         setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -302,9 +311,7 @@ const RoomList = () => {
         let isCancelled = false;
         const loadPropertyTypes = async () => {
             try {
-                const token = getCookie("token") || localStorage.getItem("token");
-                const validToken = token && token !== "undefined" && token !== "null" ? token : null;
-                const res = await getPropertyTypes(lang, validToken);
+                const res = await getPropertyTypes(lang);
                 if (!isCancelled && res?.success && Array.isArray(res.data)) {
                     setPropertyTypesList(res.data);
                 }
@@ -329,11 +336,12 @@ const RoomList = () => {
 
     // Debounced fetch when filters/search/sort/page change
     useEffect(() => {
+        if (!filtersHydrated) return;
         const timer = setTimeout(() => {
             fetchGuesthousesList();
         }, 300);
         return () => clearTimeout(timer);
-    }, [fetchGuesthousesList]);
+    }, [fetchGuesthousesList, filtersHydrated]);
 
     // Fetch saved customer favorites so heart icons stay filled after refresh
     useEffect(() => {
@@ -373,9 +381,61 @@ const RoomList = () => {
                 setAtollsLoading(true);
                 const res = await getFilterOptions(lang);
                 if (res?.success) {
-                    setAtollsList(Array.isArray(res.data?.atolls) ? res.data.atolls : []);
-                    setBedTypesList(Array.isArray(res.data?.bedTypes) ? res.data.bedTypes : []);
-                    setFacilitiesList(Array.isArray(res.data?.facilities) ? res.data.facilities : []);
+                    const loadedAtolls = Array.isArray(res.data?.atolls) ? res.data.atolls : [];
+                    const loadedBeds = Array.isArray(res.data?.bedTypes) ? res.data.bedTypes : [];
+                    const loadedFacilities = Array.isArray(res.data?.facilities) ? res.data.facilities : [];
+                    setAtollsList(loadedAtolls);
+                    setBedTypesList(loadedBeds);
+                    setFacilitiesList(loadedFacilities);
+
+                    // Sync filters from Home Hero search query params on initial load
+                    const urlAtollId = searchParams.get("atollId");
+                    const urlIslandId = searchParams.get("islandId");
+                    const urlBedTypeId = searchParams.get("bedTypeId");
+
+                    if (urlAtollId) {
+                        const matchedAtoll = loadedAtolls.find(
+                            (a) => String(a.id || a._id) === String(urlAtollId)
+                        );
+                        if (matchedAtoll) {
+                            loadedAtollKeyRef.current = `${urlAtollId}:${lang}`;
+                            setSelectedAtoll(matchedAtoll);
+                            try {
+                                const islRes = await getIslandsByAtoll(urlAtollId, lang);
+                                const islList = Array.isArray(islRes?.data?.islands)
+                                    ? islRes.data.islands
+                                    : Array.isArray(islRes?.data)
+                                    ? islRes.data
+                                    : [];
+                                setIslandsList(islList);
+                                if (urlIslandId) {
+                                    const matchedIsl = islList.find(
+                                        (i) => String(i.id || i._id) === String(urlIslandId)
+                                    );
+                                    if (matchedIsl) {
+                                        setSelectedFilters((prev) => ({
+                                            ...prev,
+                                            islands: [{ id: matchedIsl.id || matchedIsl._id, name: matchedIsl.name }]
+                                        }));
+                                    }
+                                }
+                            } catch {
+                                // Ignore island preload error
+                            }
+                        }
+                    }
+
+                    if (urlBedTypeId) {
+                        const matchedBed = loadedBeds.find(
+                            (b) => String(b.id || b._id) === String(urlBedTypeId)
+                        );
+                        if (matchedBed) {
+                            setSelectedFilters((prev) => ({
+                                ...prev,
+                                bedTypes: [{ id: matchedBed.id || matchedBed._id, name: matchedBed.name }]
+                            }));
+                        }
+                    }
                 } else {
                     setAtollsList([]);
                     setBedTypesList([]);
@@ -388,6 +448,7 @@ const RoomList = () => {
                 setFacilitiesList([]);
             } finally {
                 setAtollsLoading(false);
+                setFiltersHydrated(true);
             }
         };
         loadFilterOptions();
@@ -399,12 +460,21 @@ const RoomList = () => {
         const atollId = selectedAtoll.id || selectedAtoll._id;
         if (!atollId) return;
 
+        const key = `${atollId}:${lang}`;
+        if (loadedAtollKeyRef.current === key) return;
+        loadedAtollKeyRef.current = key;
+
         let cancelled = false;
         const reloadIslands = async () => {
             try {
                 const res = await getIslandsByAtoll(atollId, lang);
                 if (!cancelled && res?.success) {
-                    setIslandsList(Array.isArray(res.data) ? res.data : []);
+                    const islList = Array.isArray(res.data?.islands)
+                        ? res.data.islands
+                        : Array.isArray(res.data)
+                        ? res.data
+                        : [];
+                    setIslandsList(islList);
                 }
             } catch (err) {
                 console.error("Error refreshing islands for language:", err);
@@ -427,11 +497,13 @@ const RoomList = () => {
 
         // If same atoll clicked again, deselect it
         if (currentId === atollId) {
+            loadedAtollKeyRef.current = "";
             setSelectedAtoll(null);
             setIslandsList([]);
             return;
         }
 
+        loadedAtollKeyRef.current = `${atollId}:${lang}`;
         setSelectedAtoll(atoll);
         try {
             setIslandsLoading(true);
@@ -777,8 +849,10 @@ const RoomList = () => {
                                             onClick={() => setIsGuestOpen(!isGuestOpen)}
                                         >
                                             {rooms} {rooms > 1 ? t("roomPlural") : t("roomSingular")},{" "}
-                                            {adults + children}{" "}
-                                            {adults + children > 1 ? t("adultPlural") : t("adultSingular")}
+                                            {adults} {adults > 1 ? t("adultPlural") : t("adultSingular")}
+                                            {children > 0
+                                                ? `, ${children} ${children > 1 ? t("childPlural") : t("childSingular")}`
+                                                : ""}
                                         </button>
                                     </div>
 
@@ -977,7 +1051,7 @@ const RoomList = () => {
                                                 <div className="budget-input-box">
                                                     <label>Min</label>
                                                     <div className="budget-prefix-val">
-                                                        <span>$</span>
+                                                        <span>{currencySymbol}</span>
                                                         <input
                                                             type="text"
                                                             value={minPrice.toLocaleString()}
@@ -995,7 +1069,7 @@ const RoomList = () => {
                                                 <div className="budget-input-box">
                                                     <label>Max</label>
                                                     <div className="budget-prefix-val">
-                                                        <span>$</span>
+                                                        <span>{currencySymbol}</span>
                                                         <input
                                                             type="text"
                                                             value={maxPrice.toLocaleString()}
@@ -1397,7 +1471,7 @@ const RoomList = () => {
                                     {(minPrice > 0 || maxPrice < MAX_PRICE_LIMIT) && (
                                         <span className="active-filter-chip">
                                             <span>
-                                                ${minPrice.toLocaleString()} - ${maxPrice.toLocaleString()}
+                                                {currencySymbol}{minPrice.toLocaleString()} - {currencySymbol}{maxPrice.toLocaleString()}
                                             </span>
                                             <button
                                                 type="button"
@@ -1736,7 +1810,7 @@ const RoomList = () => {
                                                     <div className="card-price-block">
                                                         <div className="price-sub-label">{t("startingFromNight")}</div>
                                                         <div className="price-amount">
-                                                            ${Number(displayPrice).toLocaleString()}
+                                                            {currencySymbol}{Number(displayPrice).toLocaleString()}
                                                         </div>
                                                         <div className="price-taxes-note">
                                                             {item.taxPercent !== undefined && `Tax ${item.taxPercent}%`}
@@ -1744,12 +1818,12 @@ const RoomList = () => {
                                                                 item.cleaningFee !== undefined &&
                                                                 " • "}
                                                             {item.cleaningFee !== undefined &&
-                                                                `Cleaning $${Number(item.cleaningFee).toLocaleString()}`}
+                                                                `Cleaning ${currencySymbol}${Number(item.cleaningFee).toLocaleString()}`}
                                                         </div>
                                                         {item.highlightedRoom?.pricePerNight &&
                                                             item.highlightedRoom.pricePerNight !== displayPrice && (
                                                                 <div className="price-taxes-note mt-1">
-                                                                    {item.highlightedRoom.roomType || "Featured"}: $
+                                                                    {item.highlightedRoom.roomType || "Featured"}: {currencySymbol}
                                                                     {Number(
                                                                         item.highlightedRoom.pricePerNight
                                                                     ).toLocaleString()}

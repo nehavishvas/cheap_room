@@ -1,125 +1,78 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import axios from 'axios';
 import Header from '../Header';
 import Footer from '../Footer';
 import FooterCopyRight from '../FooterCopyRight';
-
-const FAQ_DATA = [
-  {
-    id: 1,
-    category: 'Bookings & Reservations',
-    question: 'How do I make a reservation for a Maldives guesthouse?',
-    answer:
-      'You can book your room directly on CheapRoomMV by selecting your destination atoll, check-in and check-out dates, and room type. Once you complete the booking, an instant confirmation voucher along with island arrival guidelines will be sent to your email.'
-  },
-  {
-    id: 2,
-    category: 'Payment & Cancellation',
-    question: 'Can I modify or cancel my booking?',
-    answer:
-      'Yes, modifications and cancellations depend on the specific guesthouse rate plan. Many of our partner guesthouses offer Free Cancellation up to 48–72 hours prior to check-in. You can check the cancellation policy on your voucher or reach out to our 24/7 concierge for assistance.'
-  },
-  {
-    id: 3,
-    category: 'Payment & Cancellation',
-    question: 'What payment methods are accepted on CheapRoomMV?',
-    answer:
-      'We accept major international credit/debit cards (Visa, MasterCard, American Express), bank transfers, and secure online payment gateways. Some partner guesthouses also offer "Pay at Hotel" options during arrival in Maldivian Rufiyaa (MVR) or USD.'
-  },
-  {
-    id: 4,
-    category: 'Transfers & Speedboats',
-    question: 'How do island speedboat and domestic transfers work?',
-    answer:
-      'Scheduled public speedboats, private speedboats, and domestic seaplane flights connect Velana International Airport (Malé) to local inhabited islands. When you book a guesthouse on CheapRoomMV, our team coordinates your transfer schedule directly with your island host to ensure smooth pickup upon flight arrival.'
-  },
-  {
-    id: 5,
-    category: 'Stay & Local Island Policies',
-    question: 'Is breakfast included in the room rate?',
-    answer:
-      'Most guesthouses on CheapRoomMV include daily tropical breakfast (featuring fresh continental breakfast or traditional Maldivian Mas Huni with Roshi). Look for the "Breakfast Included" badge on the room card during booking.'
-  },
-  {
-    id: 6,
-    category: 'Stay & Local Island Policies',
-    question: 'What are the standard check-in and check-out times?',
-    answer:
-      'Standard check-in begins at 2:00 PM and check-out is by 12:00 PM. Early check-in or late check-out is subject to room availability on the island and can be requested through your host or our support team in advance.'
-  },
-  {
-    id: 7,
-    category: 'Stay & Local Island Policies',
-    question: 'What is the dress code and local culture on inhabited islands?',
-    answer:
-      'The Maldives is an Islamic nation with warm, welcoming island communities. On inhabited local islands, modest dress (covering shoulders and knees) is appreciated when walking through island villages. Every tourist-friendly island features designated private "Bikini Beaches" where swimwear is completely welcome.'
-  },
-  {
-    id: 8,
-    category: 'Stay & Local Island Policies',
-    question: 'Is high-speed Wi-Fi available on the local islands?',
-    answer:
-      'Yes, all verified guesthouses on CheapRoomMV provide complimentary high-speed Wi-Fi in rooms and common lounge areas. Additionally, local 4G/5G SIM cards (Dhiraagu and Ooredoo) are available at Velana Airport upon landing.'
-  },
-  {
-    id: 9,
-    category: 'Bookings & Reservations',
-    question: 'Are there hidden fees, Green Tax, or service charges?',
-    answer:
-      'No hidden fees! All taxes — including the mandatory Maldives Green Tax ($3/person/night on local island guesthouses), Tourism Goods & Service Tax (TGST), and service charges — are clearly itemized before you confirm your reservation.'
-  },
-  {
-    id: 10,
-    category: 'Transfers & Speedboats',
-    question: 'What happens if my international flight lands late in the evening?',
-    answer:
-      'Scheduled public speedboats usually depart Malé between 7:00 AM and 4:30 PM depending on the atoll. If your flight lands late, you can stay one transit night in Hulhumalé or Malé City, or arrange an exclusive private speedboat charter to your island destination.'
-  },
-  {
-    id: 11,
-    category: 'Bookings & Reservations',
-    question: 'Can I book diving trips, sandbank excursions, and water sports?',
-    answer:
-      'Absolutely! Our verified guesthouses organize manta ray snorkeling, whale shark excursions, resort day visits, and PADI scuba diving tours at significantly lower prices than luxury private island resorts.'
-  },
-  {
-    id: 12,
-    category: 'Payment & Cancellation',
-    question: 'Do you offer group booking discounts or long-term stays?',
-    answer:
-      'Yes, we offer special rates for families, dive groups, digital nomads, and travelers staying 7 nights or longer. Please contact our support team directly to request custom group pricing.'
-  }
-];
-
-const CATEGORIES = [
-  'All Questions',
-  'Bookings & Reservations',
-  'Transfers & Speedboats',
-  'Payment & Cancellation',
-  'Stay & Local Island Policies'
-];
+import { API_ENDPOINTS, getApiUrl } from '../../utils/apiConfig';
+import { useLanguage } from '../../context/LanguageContext';
 
 const FAQ = () => {
-  const [selectedCategory, setSelectedCategory] = useState('All Questions');
+  const { lang } = useLanguage();
+  const [faqs, setFaqs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [openIds, setOpenIds] = useState([1]); // First FAQ open by default
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [openIds, setOpenIds] = useState([]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const fetchFaqs = async () => {
+      try {
+        setLoading(true);
+        setError('');
+        const faqsUrl = API_ENDPOINTS.FAQS || getApiUrl('/api/public/faqs');
+        const { data } = await axios.get(faqsUrl, {
+          params: {
+            lang: lang || 'en',
+            ...(debouncedSearch ? { search: debouncedSearch } : {}),
+          },
+        });
+
+        if (isCancelled) return;
+
+        if (data?.success) {
+          const list = Array.isArray(data.data) ? data.data : [];
+          setFaqs(list);
+          if (list.length > 0) {
+            const firstId = list[0].id || list[0]._id;
+            setOpenIds((prev) => (prev.length === 0 ? [firstId] : prev));
+          }
+        } else {
+          setFaqs([]);
+          setError(data?.message || '');
+        }
+      } catch (err) {
+        if (isCancelled) return;
+        setFaqs([]);
+        setError(err.response?.data?.message || err.message || 'Failed to load FAQs.');
+      } finally {
+        if (!isCancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchFaqs();
+    return () => {
+      isCancelled = true;
+    };
+  }, [lang, debouncedSearch]);
 
   const toggleFaq = (id) => {
     setOpenIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
-
-  const filteredFaqs = FAQ_DATA.filter((faq) => {
-    const matchesCategory =
-      selectedCategory === 'All Questions' || faq.category === selectedCategory;
-    const q = searchQuery.toLowerCase().trim();
-    const matchesSearch =
-      !q ||
-      faq.question.toLowerCase().includes(q) ||
-      faq.answer.toLowerCase().includes(q);
-    return matchesCategory && matchesSearch;
-  });
 
   return (
     <div className="cms-page-wrapper">
@@ -162,14 +115,13 @@ const FAQ = () => {
             </p>
           </div>
 
-          {/* Search & Category Filter Controls */}
+          {/* Search Filter Control */}
           <div className="faq-filter-controls-wrap">
-            {/* Search Input */}
             <div className="faq-search-box">
               <i className="fa-solid fa-magnifying-glass search-icon" />
               <input
                 type="text"
-                placeholder="Search your question (e.g. speedboat, cancellation, breakfast, Wi-Fi)..."
+                placeholder="Search your question (e.g. booking, cancellation, speedboat)..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -184,52 +136,47 @@ const FAQ = () => {
                 </button>
               )}
             </div>
-
-            {/* Category Pills */}
-            <div className="faq-category-pills">
-              {CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`faq-category-btn ${selectedCategory === cat ? 'active' : ''}`}
-                  onClick={() => setSelectedCategory(cat)}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
           </div>
 
           {/* FAQ Accordion List */}
           <div className="faq-accordion-container">
-            {filteredFaqs.length === 0 ? (
+            {loading ? (
+              <div className="text-center p-5 bg-white rounded-3 border">
+                <div className="spinner-border text-warning mb-2" role="status">
+                  <span className="visually-hidden">Loading...</span>
+                </div>
+                <p className="text-muted small mb-0">Loading FAQs...</p>
+              </div>
+            ) : error ? (
+              <div className="alert alert-danger mb-0">{error}</div>
+            ) : faqs.length === 0 ? (
               <div className="text-center p-5 bg-white rounded-3 border">
                 <i className="fa-solid fa-magnifying-glass text-muted fs-1 mb-3" />
                 <h4 className="fw-bold">No matching questions found</h4>
                 <p className="text-muted">
-                  Try searching with different keywords or reset your category filter.
+                  Try searching with different keywords or clear your search.
                 </p>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-teal mt-2"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedCategory('All Questions');
-                  }}
-                  style={{ color: '#F29E4C', borderColor: '#F29E4C' }}
-                >
-                  View All Questions
-                </button>
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-teal mt-2"
+                    onClick={() => setSearchQuery('')}
+                    style={{ color: '#F29E4C', borderColor: '#F29E4C' }}
+                  >
+                    View All Questions
+                  </button>
+                )}
               </div>
             ) : (
-              filteredFaqs.map((faq) => {
-                const isOpen = openIds.includes(faq.id);
+              faqs.map((faq) => {
+                const faqId = faq.id || faq._id;
+                const isOpen = openIds.includes(faqId);
                 return (
-                  <div className="faq-modern-card" key={faq.id}>
+                  <div className="faq-modern-card" key={faqId}>
                     <button
                       type="button"
                       className={`faq-card-header ${isOpen ? 'open' : ''}`}
-                      onClick={() => toggleFaq(faq.id)}
+                      onClick={() => toggleFaq(faqId)}
                       aria-expanded={isOpen}
                     >
                       <div className="faq-question-title">
@@ -250,7 +197,7 @@ const FAQ = () => {
             <div className="faq-help-text">
               <h3>Still Have Questions About Maldives?</h3>
               <p>
-                Can't find the answer you need? Our on-island concierge team in Malé is here to assist 24/7.
+                Can&apos;t find the answer you need? Our on-island concierge team in Malé is here to assist 24/7.
               </p>
             </div>
             <div className="faq-help-buttons">

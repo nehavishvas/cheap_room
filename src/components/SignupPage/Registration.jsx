@@ -1,43 +1,196 @@
-import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import React, { useState, useEffect, useRef } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import Swal from "sweetalert2";
 import Header from "../Header";
 import Footer from "../Footer";
 import FooterCopyRight from "../FooterCopyRight";
 import { setCookie } from "../../utils/cookieUtils";
-import { API_ENDPOINTS } from "../../utils/apiConfig";
+import { API_ENDPOINTS, getApiUrl } from "../../utils/apiConfig";
+import { useLanguage } from "../../context/LanguageContext";
+import { saveUserCurrencyInfo } from "../../context/CurrencyContext";
 
 const REGISTER_API_URL = API_ENDPOINTS.REGISTER;
 
+// Country-specific phone digit length rules (by ISO code, with dialing-code fallback)
+const PHONE_RULES_BY_ISO = {
+  IN: { min: 10, max: 10 },
+  MV: { min: 7, max: 7 },
+  CN: { min: 11, max: 11 },
+  US: { min: 10, max: 10 },
+  CA: { min: 10, max: 10 },
+  GB: { min: 10, max: 11 },
+  AE: { min: 9, max: 9 },
+  SA: { min: 9, max: 9 },
+  SG: { min: 8, max: 8 },
+  MY: { min: 9, max: 10 },
+  LK: { min: 9, max: 9 },
+  PK: { min: 10, max: 10 },
+  BD: { min: 10, max: 10 },
+  AU: { min: 9, max: 9 },
+  DE: { min: 10, max: 11 },
+  FR: { min: 9, max: 9 },
+  JP: { min: 10, max: 10 },
+  KR: { min: 9, max: 11 },
+  TH: { min: 9, max: 9 },
+  ID: { min: 9, max: 12 },
+  RU: { min: 10, max: 10 },
+};
+
+const PHONE_RULES_BY_CODE = {
+  "+91": { min: 10, max: 10 },
+  "+960": { min: 7, max: 7 },
+  "+86": { min: 11, max: 11 },
+  "+1": { min: 10, max: 10 },
+  "+44": { min: 10, max: 11 },
+  "+971": { min: 9, max: 9 },
+  "+966": { min: 9, max: 9 },
+  "+65": { min: 8, max: 8 },
+  "+60": { min: 9, max: 10 },
+  "+94": { min: 9, max: 9 },
+  "+92": { min: 10, max: 10 },
+  "+880": { min: 10, max: 10 },
+  "+61": { min: 9, max: 9 },
+  "+49": { min: 10, max: 11 },
+  "+33": { min: 9, max: 9 },
+  "+81": { min: 10, max: 10 },
+  "+82": { min: 9, max: 11 },
+  "+66": { min: 9, max: 9 },
+  "+62": { min: 9, max: 12 },
+  "+7": { min: 10, max: 10 },
+};
+
+const getPhoneRuleForCountry = (country) => {
+  if (!country) return { min: 7, max: 15 };
+  const iso = String(country.isoCode || "").toUpperCase();
+  const code = String(country.countryCode || "").trim();
+  return (
+    PHONE_RULES_BY_ISO[iso] ||
+    PHONE_RULES_BY_CODE[code] || { min: 7, max: 15 }
+  );
+};
+
 const Registration = () => {
   const navigate = useNavigate();
-
-  // Tab: "customer" or "guesthouse"
-  const [activeTab, setActiveTab] = useState("customer");
-
+  const [searchParams] = useSearchParams();
+  const redirectTarget = searchParams.get("redirect");
+  const { lang, t } = useLanguage();
   const [formData, setFormData] = useState({
     fullName: "",
     phone: "",
     address: "",
+    countryId: "",
     email: "",
     password: "",
-    confirmPassword: "",
     termsAccepted: false,
   });
+
+  const [countries, setCountries] = useState([]);
+  const [countriesLoading, setCountriesLoading] = useState(false);
+  const [isCountryOpen, setIsCountryOpen] = useState(false);
+  const [countrySearchInput, setCountrySearchInput] = useState("");
+  const [debouncedCountrySearch, setDebouncedCountrySearch] = useState("");
+  const [selectedCountryObj, setSelectedCountryObj] = useState(null);
+  const countryDropdownRef = useRef(null);
 
   const [profileImageFile, setProfileImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
-  const [registeredRole, setRegisteredRole] = useState("customer");
-  const [registeredName, setRegisteredName] = useState("");
+
+  // Close country dropdown on outside click
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (
+        countryDropdownRef.current &&
+        !countryDropdownRef.current.contains(e.target)
+      ) {
+        setIsCountryOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  // Debounce country search input for /api/public/countries?search=...
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedCountrySearch(countrySearchInput.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [countrySearchInput]);
+
+  // API #90: Fetch active countries list dynamically with lang & search
+  useEffect(() => {
+    let isCancelled = false;
+    setCountriesLoading(true);
+    const countriesUrl =
+      API_ENDPOINTS.COUNTRIES || getApiUrl("/api/public/countries");
+    axios
+      .get(countriesUrl, {
+        params: {
+          lang: lang || "en",
+          ...(debouncedCountrySearch ? { search: debouncedCountrySearch } : {}),
+        },
+      })
+      .then((res) => {
+        if (isCancelled) return;
+        const list = Array.isArray(res.data?.data) ? res.data.data : [];
+        setCountries(list);
+      })
+      .catch(() => {
+        if (!isCancelled) setCountries([]);
+      })
+      .finally(() => {
+        if (!isCancelled) setCountriesLoading(false);
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [lang, debouncedCountrySearch]);
+
+  const selectedCountry =
+    selectedCountryObj ||
+    countries.find((c) => String(c.id || c._id) === String(formData.countryId)) ||
+    null;
+  const phoneRule = getPhoneRuleForCountry(selectedCountry);
+
+  const handleSelectCountry = (country) => {
+    const cId = String(country.id || country._id);
+    const nextRule = getPhoneRuleForCountry(country);
+    setSelectedCountryObj(country);
+    setFormData((prevData) => ({
+      ...prevData,
+      countryId: cId,
+      phone: prevData.phone.replace(/\D/g, "").slice(0, nextRule.max),
+    }));
+    setIsCountryOpen(false);
+  };
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
+    if (name === "countryId") {
+      const nextCountry = countries.find(
+        (c) => String(c.id || c._id) === String(value)
+      );
+      const nextRule = getPhoneRuleForCountry(nextCountry);
+      setFormData((prevData) => ({
+        ...prevData,
+        countryId: value,
+        phone: prevData.phone.replace(/\D/g, "").slice(0, nextRule.max),
+      }));
+      return;
+    }
+    if (name === "phone") {
+      const digitsOnly = value.replace(/\D/g, "").slice(0, phoneRule.max);
+      setFormData((prevData) => ({
+        ...prevData,
+        phone: digitsOnly,
+      }));
+      return;
+    }
     setFormData((prevData) => ({
       ...prevData,
       [name]: type === "checkbox" ? checked : value,
@@ -77,7 +230,6 @@ const Registration = () => {
     // 10-digit phone number check
     const phone = formData.phone.replace(/\D/g, "");
     const password = formData.password;
-    const confirmPassword = formData.confirmPassword;
     const address = formData.address.trim();
 
     // Validations
@@ -92,18 +244,31 @@ const Registration = () => {
       return;
     }
 
-    if (!phone || phone.length < 7 || phone.length > 15) {
-      Swal.fire("Validation Error", "Please enter a valid phone number.", "warning");
+    if (!formData.countryId) {
+      Swal.fire(
+        "Validation Error",
+        "Please select your country before entering phone number.",
+        "warning"
+      );
+      return;
+    }
+
+    if (phone.length < phoneRule.min || phone.length > phoneRule.max) {
+      const ruleText =
+        phoneRule.min === phoneRule.max
+          ? `exactly ${phoneRule.min} digits`
+          : `between ${phoneRule.min} and ${phoneRule.max} digits`;
+      const countryName = selectedCountry?.name || "selected country";
+      Swal.fire(
+        "Validation Error",
+        `Phone number for ${countryName} must be ${ruleText}.`,
+        "warning"
+      );
       return;
     }
 
     if (!password || password.length < 6 || password.length > 20) {
       Swal.fire("Validation Error", "Password must be between 6 and 20 characters.", "warning");
-      return;
-    }
-
-    if (confirmPassword && password !== confirmPassword) {
-      Swal.fire("Validation Error", "Passwords do not match.", "warning");
       return;
     }
 
@@ -120,10 +285,11 @@ const Registration = () => {
       formPayload.append("email", email);
       formPayload.append("phone", phone);
       formPayload.append("password", password);
-      if (confirmPassword) {
-        formPayload.append("confirmPassword", confirmPassword);
+      formPayload.append("role", "customer");
+      formPayload.append("language", lang === "cn" ? "2" : "1");
+      if (formData.countryId) {
+        formPayload.append("countryId", formData.countryId);
       }
-      formPayload.append("role", activeTab); // "customer" or "guesthouse"
       if (address) {
         formPayload.append("address", address);
       }
@@ -138,34 +304,52 @@ const Registration = () => {
       });
 
       if (response.data?.success) {
-        const userId = response.data?.id;
+        const resUser = response.data?.data || {};
+        const userId = response.data?.id || resUser.id || resUser._id || "";
+        const authToken =
+          response.data?.token || response.data?.accessToken || "";
+        const profileImg = resUser.profileImage || "";
 
-        // Save data into cookies instead of localStorage
-        setCookie("id", userId, 7);
-        setCookie("name", name, 7);
-        setCookie("email", email, 7);
-        setCookie("phone", phone, 7);
-        setCookie("role", activeTab, 7);
+        // Save token & user details in localStorage and cookies
+        if (authToken) {
+          localStorage.setItem("token", authToken);
+          setCookie("token", authToken, 7);
+        }
+        if (userId) {
+          localStorage.setItem("id", userId);
+          setCookie("id", userId, 7);
+        }
+        localStorage.setItem("name", resUser.name || name);
+        setCookie("name", resUser.name || name, 7);
+        localStorage.setItem("email", resUser.email || email);
+        setCookie("email", resUser.email || email, 7);
+        setCookie("phone", resUser.phone || phone, 7);
+        setCookie("role", "customer", 7);
+        if (profileImg) {
+          localStorage.setItem("profileImage", profileImg);
+          setCookie("profileImage", profileImg, 7);
+        }
+        saveUserCurrencyInfo(resUser);
+        sessionStorage.setItem("profilePhotoChecked", "1");
         setCookie(
           "user",
           {
             id: userId,
-            name,
-            email,
-            phone,
-            role: activeTab,
+            name: resUser.name || name,
+            email: resUser.email || email,
+            phone: resUser.phone || phone,
+            role: "customer",
             address,
-            status: activeTab === "customer" ? "active" : "inactive",
+            country: resUser.country || null,
+            countryCode: resUser.countryCode || "",
+            status: resUser.status || "active",
           },
           7
         );
 
-        // Notify Header and other components to update state from cookies
+        // Notify Header and other components to update state & redirect back
         window.dispatchEvent(new Event("authChange"));
-
-        setRegisteredName(name);
-        setRegisteredRole(activeTab);
-        setIsSuccessModalOpen(true);
+        navigate(redirectTarget || "/");
       } else {
         throw new Error(response.data?.message || "Registration failed");
       }
@@ -231,34 +415,41 @@ const Registration = () => {
                       </div>
 
                       <span className="auth-hero-pill">
-                        <i className="fa-solid fa-compass me-1" /> JOIN CHEAPROOMS MALDIVES
+                        <i className="fa-solid fa-compass me-1" /> {t("regHeroPill")}
                       </span>
 
-                      <h1 className="auth-hero-title">Your Gateway to the Real Maldives</h1>
+                      <h1 className="auth-hero-title">{t("regHeroTitle")}</h1>
                       <p className="auth-hero-desc">
-                        Create your free account today and unlock authentic island guesthouses, verified speedboats, and curated local excursions across 20+ atolls.
+                        {t("regHeroDesc")}
                       </p>
 
                       <ul className="auth-hero-perks">
                         <li className="auth-hero-perk-item">
                           <i className="fa-solid fa-circle-check" />
-                          <span>Member-only secret rates &amp; early bird discounts</span>
+                          <span>{t("regPerk1")}</span>
                         </li>
                         <li className="auth-hero-perk-item">
                           <i className="fa-solid fa-circle-check" />
-                          <span>Manage trips, invoices &amp; booking history</span>
+                          <span>{t("regPerk2")}</span>
                         </li>
                         <li className="auth-hero-perk-item">
                           <i className="fa-solid fa-circle-check" />
-                          <span>Direct contact with verified Maldivian island hosts</span>
+                          <span>{t("regPerk3")}</span>
                         </li>
                       </ul>
                     </div>
 
                     <div className="auth-hero-switch-box">
-                      <p className="auth-hero-switch-text">Already registered?</p>
-                      <Link to="/login" className="auth-hero-switch-btn">
-                        <span>Sign In</span>
+                      <p className="auth-hero-switch-text">{t("alreadyRegistered")}</p>
+                      <Link
+                        to={
+                          redirectTarget
+                            ? `/login?redirect=${encodeURIComponent(redirectTarget)}`
+                            : "/login"
+                        }
+                        className="auth-hero-switch-btn"
+                      >
+                        <span>{t("signIn")}</span>
                         <i className="fa-solid fa-arrow-right" />
                       </Link>
                     </div>
@@ -270,31 +461,11 @@ const Registration = () => {
               <div className="col-lg-7 col-md-12">
                 <div className="auth-form-pane">
                   <div className="auth-form-header">
-                    <span className="auth-form-badge">SIGN UP</span>
-                    <h2 className="auth-form-title">Create Your Free Account</h2>
+                    <span className="auth-form-badge">{t("signUp")}</span>
+                    <h2 className="auth-form-title">{t("createFreeAccount")}</h2>
                     <p className="auth-form-subtitle">
-                      Sign up in minutes to start booking and saving across Maldives.
+                      {t("regSubtitle")}
                     </p>
-                  </div>
-
-                  {/* Customer vs Guesthouse Admin Tab Switcher */}
-                  <div className="auth-tab-segment">
-                    <button
-                      type="button"
-                      className={`auth-tab-btn ${activeTab === "customer" ? "active" : ""}`}
-                      onClick={() => setActiveTab("customer")}
-                    >
-                      <i className="fa-solid fa-user" />
-                      <span>Customer</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`auth-tab-btn ${activeTab === "guesthouse" ? "active" : ""}`}
-                      onClick={() => setActiveTab("guesthouse")}
-                    >
-                      <i className="fa-solid fa-hotel" />
-                      <span>Guesthouse Admin (Property Owner)</span>
-                    </button>
                   </div>
 
                   <form onSubmit={handleSubmit}>
@@ -303,7 +474,7 @@ const Registration = () => {
                       <div className="col-md-6 col-12">
                         <div className="auth-field-group">
                           <label className="auth-field-label" htmlFor="fullName">
-                            Full Name * <small className="text-muted">(Min. 2 characters)</small>
+                            {t("fullNameLabel")} <small className="text-muted">{t("min2Chars")}</small>
                           </label>
                           <div className="auth-input-wrapper">
                             <i className="fa-regular fa-user input-leading-icon" />
@@ -312,7 +483,7 @@ const Registration = () => {
                               id="fullName"
                               name="fullName"
                               className="auth-input-control"
-                              placeholder="e.g. Vishal Patel"
+                              placeholder={t("fullNamePlaceholder")}
                               value={formData.fullName}
                               onChange={handleChange}
                               required
@@ -321,21 +492,173 @@ const Registration = () => {
                         </div>
                       </div>
 
-                      {/* Phone Number */}
+                      {/* Country Selection (Searchable dynamic dropdown via /api/public/countries) */}
+                      <div className="col-md-6 col-12">
+                        <div className="auth-field-group" ref={countryDropdownRef}>
+                          <label className="auth-field-label" htmlFor="countryIdTrigger">
+                            {t("countryLabel")}
+                          </label>
+                          <div className="auth-input-wrapper position-relative">
+                            <i className="fa-solid fa-globe input-leading-icon" />
+                            <button
+                              type="button"
+                              id="countryIdTrigger"
+                              className="auth-input-control text-start d-flex align-items-center justify-content-between"
+                              onClick={() => setIsCountryOpen((prev) => !prev)}
+                              aria-expanded={isCountryOpen}
+                              style={{ backgroundColor: "#ffffff" }}
+                            >
+                              <span
+                                className={`text-truncate ${
+                                  selectedCountry ? "text-dark" : "text-muted"
+                                }`}
+                              >
+                                {selectedCountry
+                                  ? `${selectedCountry.name}${
+                                      selectedCountry.countryCode
+                                        ? ` (${selectedCountry.countryCode})`
+                                        : ""
+                                    }`
+                                  : t("selectCountry")}
+                              </span>
+                              <i
+                                className={`fa-solid fa-chevron-down small text-muted ms-2`}
+                                style={{
+                                  transition: "transform 0.2s ease",
+                                  transform: isCountryOpen
+                                    ? "rotate(180deg)"
+                                    : "rotate(0deg)",
+                                }}
+                              />
+                            </button>
+
+                            {isCountryOpen && (
+                              <div
+                                className="position-absolute start-0 end-0 mt-1 bg-white border rounded-3 shadow-lg p-2"
+                                style={{ zIndex: 1050 }}
+                              >
+                                <div className="input-group input-group-sm mb-2">
+                                  <span className="input-group-text bg-white border-end-0 text-muted">
+                                    <i className="fa-solid fa-magnifying-glass" />
+                                  </span>
+                                  <input
+                                    type="text"
+                                    className="form-control border-start-0"
+                                    placeholder={
+                                      lang === "cn"
+                                        ? "搜索国家、区号 (+960) 或代码..."
+                                        : "Search country, code (+960), ISO..."
+                                    }
+                                    value={countrySearchInput}
+                                    onChange={(e) =>
+                                      setCountrySearchInput(e.target.value)
+                                    }
+                                    autoFocus
+                                  />
+                                </div>
+
+                                <div
+                                  style={{
+                                    maxHeight: "210px",
+                                    overflowY: "auto",
+                                  }}
+                                >
+                                  {countriesLoading ? (
+                                    <div className="text-center text-muted small py-3">
+                                      {t("loadingCountries")}
+                                    </div>
+                                  ) : countries.length === 0 ? (
+                                    <div className="text-center text-muted small py-3">
+                                      No countries found
+                                    </div>
+                                  ) : (
+                                    countries.map((c) => {
+                                      const cId = String(c.id || c._id);
+                                      const isSelected =
+                                        String(formData.countryId) === cId;
+                                      return (
+                                        <button
+                                          key={cId}
+                                          type="button"
+                                          className="btn btn-sm w-100 text-start d-flex align-items-center justify-content-between rounded-2 px-2 py-2"
+                                          style={{
+                                            backgroundColor: isSelected
+                                              ? "#fff7ed"
+                                              : "transparent",
+                                            color: isSelected
+                                              ? "#ea580c"
+                                              : "#1e293b",
+                                            fontWeight: isSelected ? 600 : 400,
+                                            border: "none",
+                                          }}
+                                          onClick={() => handleSelectCountry(c)}
+                                        >
+                                          <span className="text-truncate me-2">
+                                            {c.name}
+                                          </span>
+                                          {c.countryCode && (
+                                            <span className="small text-muted flex-shrink-0">
+                                              {c.countryCode}
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Phone Number (Validated by selected country) */}
                       <div className="col-md-6 col-12">
                         <div className="auth-field-group">
                           <label className="auth-field-label" htmlFor="phone">
-                            Phone Number *
+                            {t("phoneNumberLabel")}{" "}
+                            {selectedCountry && (
+                              <small className="text-muted">
+                                (
+                                {phoneRule.min === phoneRule.max
+                                  ? `${phoneRule.min} digits`
+                                  : `${phoneRule.min}-${phoneRule.max} digits`}
+                                )
+                              </small>
+                            )}
                           </label>
-                          <div className="auth-input-wrapper">
+                          <div className="auth-input-wrapper d-flex align-items-center">
+                            {selectedCountry?.countryCode ? (
+                              <span
+                                className="fw-semibold text-dark px-2 border-end"
+                                style={{
+                                  position: "absolute",
+                                  left: "36px",
+                                  fontSize: "13px",
+                                  zIndex: 2,
+                                }}
+                              >
+                                {selectedCountry.countryCode}
+                              </span>
+                            ) : null}
                             <i className="fa-solid fa-phone input-leading-icon" />
                             <input
                               type="tel"
                               id="phone"
                               name="phone"
-                              maxLength={15}
+                              maxLength={phoneRule.max}
+                              disabled={!selectedCountry}
                               className="auth-input-control"
-                              placeholder="Phone number"
+                              style={
+                                selectedCountry?.countryCode
+                                  ? { paddingLeft: "92px" }
+                                  : undefined
+                              }
+                              placeholder={
+                                selectedCountry
+                                  ? t("phonePlaceholder")
+                                  : t("selectCountryFirst")
+                              }
                               value={formData.phone}
                               onChange={handleChange}
                               required
@@ -348,7 +671,7 @@ const Registration = () => {
                       <div className="col-md-6 col-12">
                         <div className="auth-field-group">
                           <label className="auth-field-label" htmlFor="address">
-                            {activeTab === "guesthouse" ? "Guesthouse Location / Island" : "Address / Island"}
+                            {t("addressLabel")}
                           </label>
                           <div className="auth-input-wrapper">
                             <i className="fa-solid fa-location-dot input-leading-icon" />
@@ -357,7 +680,7 @@ const Registration = () => {
                               id="address"
                               name="address"
                               className="auth-input-control"
-                              placeholder={activeTab === "guesthouse" ? "e.g. Maafushi, Kaafu Atoll" : "e.g. Male, Maldives"}
+                              placeholder={t("addressPlaceholder")}
                               value={formData.address}
                               onChange={handleChange}
                             />
@@ -369,7 +692,7 @@ const Registration = () => {
                       <div className="col-md-6 col-12">
                         <div className="auth-field-group">
                           <label className="auth-field-label" htmlFor="email">
-                            Email Address *
+                            {t("emailAddressLabel")}
                           </label>
                           <div className="auth-input-wrapper">
                             <i className="fa-regular fa-envelope input-leading-icon" />
@@ -378,7 +701,7 @@ const Registration = () => {
                               id="email"
                               name="email"
                               className="auth-input-control"
-                              placeholder="owner@example.com"
+                              placeholder={t("emailPlaceholder")}
                               value={formData.email}
                               onChange={handleChange}
                               required
@@ -391,7 +714,7 @@ const Registration = () => {
                       <div className="col-md-6 col-12">
                         <div className="auth-field-group">
                           <label className="auth-field-label" htmlFor="password">
-                            Password * <small className="text-muted">(6-20 characters)</small>
+                            {t("passwordLabel")} * <small className="text-muted">{t("password6to20")}</small>
                           </label>
                           <div className="auth-input-wrapper">
                             <i className="fa-solid fa-lock input-leading-icon" />
@@ -402,7 +725,7 @@ const Registration = () => {
                               minLength={6}
                               maxLength={20}
                               className="auth-input-control"
-                              placeholder="Create a password"
+                              placeholder={t("createPasswordPlaceholder")}
                               value={formData.password}
                               onChange={handleChange}
                               required
@@ -419,42 +742,11 @@ const Registration = () => {
                         </div>
                       </div>
 
-                      {/* Confirm Password */}
-                      <div className="col-md-6 col-12">
-                        <div className="auth-field-group">
-                          <label className="auth-field-label" htmlFor="confirmPassword">
-                            Confirm Password
-                          </label>
-                          <div className="auth-input-wrapper">
-                            <i className="fa-solid fa-lock input-leading-icon" />
-                            <input
-                              type={showConfirmPassword ? "text" : "password"}
-                              id="confirmPassword"
-                              name="confirmPassword"
-                              minLength={6}
-                              maxLength={20}
-                              className="auth-input-control"
-                              placeholder="Confirm password"
-                              value={formData.confirmPassword}
-                              onChange={handleChange}
-                            />
-                            <button
-                              type="button"
-                              className="auth-password-toggle-btn"
-                              onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                              aria-label="Toggle confirm password visibility"
-                            >
-                              <i className={`fa-solid ${showConfirmPassword ? "fa-eye-slash" : "fa-eye"}`} />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-
                       {/* Optional Profile Image */}
                       <div className="col-12">
                         <div className="auth-field-group">
                           <label className="auth-field-label" htmlFor="profileImage">
-                            Profile Image <small className="text-muted">(Optional - JPG, PNG, WEBP)</small>
+                            {t("profileImageLabel")} <small className="text-muted">{t("profileImageOptional")}</small>
                           </label>
                           <div className="d-flex align-items-center gap-3">
                             <input
@@ -511,8 +803,8 @@ const Registration = () => {
                               required
                             />
                             <span>
-                              I accept the <Link to="/termandconditions" target="_blank">Terms &amp; Conditions</Link> and{" "}
-                              <Link to="/privacy-policy" target="_blank">Privacy Policy</Link>
+                              {t("acceptTermsPrefix")} <Link to="/termandconditions" target="_blank">{t("termsConditions")}</Link> {t("andText")}{" "}
+                              <Link to="/privacy-policy" target="_blank">{t("privacyPolicy")}</Link>
                             </span>
                           </label>
                         </div>
@@ -528,16 +820,12 @@ const Registration = () => {
                                 role="status"
                                 aria-hidden="true"
                               />
-                              <span>Creating Account...</span>
+                              <span>{t("creatingAccountBtn")}</span>
                             </>
                           ) : (
                             <>
                               <i className="fa-solid fa-user-plus" />
-                              <span>
-                                {activeTab === "guesthouse"
-                                  ? "Register as Guesthouse Admin"
-                                  : "Create Customer Account"}
-                              </span>
+                              <span>{t("createCustomerAccountBtn")}</span>
                             </>
                           )}
                         </button>
@@ -546,7 +834,7 @@ const Registration = () => {
                       {/* Social Divider */}
                       <div className="col-12">
                         <div className="auth-social-divider">
-                          <span>or sign up with</span>
+                          <span>{t("orSignUpWith")}</span>
                         </div>
                       </div>
 
@@ -584,9 +872,15 @@ const Registration = () => {
                       {/* Bottom Prompt */}
                       <div className="col-12">
                         <p className="auth-bottom-prompt">
-                          Already have an account?
-                          <Link to="/login">
-                            Sign In <i className="fa-solid fa-arrow-right ms-1" />
+                          {t("alreadyHaveAccount")}{" "}
+                          <Link
+                            to={
+                              redirectTarget
+                                ? `/login?redirect=${encodeURIComponent(redirectTarget)}`
+                                : "/login"
+                            }
+                          >
+                            {t("signIn")} <i className="fa-solid fa-arrow-right ms-1" />
                           </Link>
                         </p>
                       </div>
@@ -598,103 +892,6 @@ const Registration = () => {
           </div>
         </div>
       </section>
-
-      {/* Registration Success Modal */}
-      {isSuccessModalOpen && (
-        <div
-          className="modal fade show"
-          style={{ display: "block", backgroundColor: "rgba(15, 23, 42, 0.6)", zIndex: 1050 }}
-          tabIndex="-1"
-          role="dialog"
-        >
-          <div className="modal-dialog modal-dialog-centered" role="document">
-            <div
-              className="modal-content text-center p-4"
-              style={{ borderRadius: "20px", border: "1px solid #e2e8f0" }}
-            >
-              <div className="modal-body">
-                <div className="register-successfull-content">
-                  <div
-                    className="register-successfull-icon-content"
-                    style={{
-                      background:
-                        registeredRole === "customer"
-                          ? "rgba(242, 158, 76, 0.15)"
-                          : "rgba(234, 179, 8, 0.15)",
-                      color: registeredRole === "customer" ? "#10312F" : "#d97706",
-                    }}
-                  >
-                    <i
-                      className={
-                        registeredRole === "customer" ? "fa-solid fa-check" : "fa-solid fa-clock"
-                      }
-                    />
-                  </div>
-                  <h4 className="fw-bold mt-3 mb-2">
-                    {registeredRole === "customer"
-                      ? "Account Created Successfully!"
-                      : "Guesthouse Registration Received!"}
-                  </h4>
-                  <p className="text-muted mb-3" style={{ fontSize: "14.5px", lineHeight: "1.6" }}>
-                    {registeredRole === "customer" ? (
-                      <>
-                        Welcome, <strong>{registeredName}</strong>! Your Customer account has been
-                        created and is <strong>Active</strong>. Your registration details have been
-                        saved securely into cookies.
-                      </>
-                    ) : (
-                      <>
-                        Thank you, <strong>{registeredName}</strong>! Your Guesthouse Admin account
-                        is <strong>Inactive (Pending Admin Approval)</strong>. An automated notification
-                        has been dispatched to our Master Admin team to review and activate your
-                        account.
-                      </>
-                    )}
-                  </p>
-
-                  <div
-                    className="p-3 mb-3 text-start rounded-3"
-                    style={{ background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: "13px" }}
-                  >
-                    <div className="d-flex justify-content-between mb-1">
-                      <span className="text-muted">Account Status:</span>
-                      <span
-                        className={`badge ${
-                          registeredRole === "customer" ? "bg-success" : "bg-warning text-dark"
-                        }`}
-                      >
-                        {registeredRole === "customer" ? "Active" : "Inactive (Pending Approval)"}
-                      </span>
-                    </div>
-                    <div className="d-flex justify-content-between mb-1">
-                      <span className="text-muted">Role:</span>
-                      <span className="fw-bold text-dark text-capitalize">
-                        {registeredRole === "guesthouse" ? "Guesthouse Admin" : "Customer"}
-                      </span>
-                    </div>
-                    <div className="d-flex justify-content-between">
-                      <span className="text-muted">Saved Storage:</span>
-                      <span className="text-teal fw-semibold">Saved into Cookies</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="modal-footer justify-content-center border-0 pt-0 gap-2">
-                <Link to="/login" className="modal-url-btn">
-                  Sign In Now
-                </Link>
-                <Link
-                  to="/"
-                  className="btn btn-outline-secondary"
-                  style={{ borderRadius: "10px", padding: "10px 20px", fontWeight: "600" }}
-                >
-                  Go to Home
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       <Footer />
       <FooterCopyRight />

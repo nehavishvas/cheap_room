@@ -1,17 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
+import { getFilterOptions, getIslandsByAtoll } from '../../api/guesthouseApi';
 
 const HERO_IMAGE = "assets/images/slider-img/maldives-beach-banner.jpg";
-
-const ATOLL_ISLANDS = {
-  HaaAlif: ["Baarah", "Dhiddhoo", "Filladhoo", "Hoarafushi", "Ihavandhoo", "Kelaa", "Utheemu", "Vashafaru"],
-  HaaDhaalu: ["Hanimaadhoo", "Finey", "Kulhudhuffushi", "Kumundhoo", "Naivaadhoo", "Nolhivaranfaru"],
-  Kaafu: ["Male", "Hulhumale", "Maafushi", "Gulhi", "Guraidhoo", "Dhiffushi", "Thulusdhoo"],
-  AlifAlif: ["Rasdhoo", "Ukulhas", "Mathiveri", "Thoddoo", "Feridhoo"],
-  AlifDhaal: ["Mahibadhoo", "Maamigili", "Dhigurah", "Dhangethi", "Omadhoo"],
-  Baa: ["Dharavandhoo", "Eydhafushi", "Fulhadhoo", "Kamadhoo", "Kihaadhoo"]
-};
 
 const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildren, t }) => {
   const [showPopup, setShowPopup] = useState(false);
@@ -158,7 +150,13 @@ const GuestCounter = ({ rooms, setRooms, adults, setAdults, children, setChildre
 
 const HeroSection = () => {
   const navigate = useNavigate();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+
+  // Dynamic Filter Options State
+  const [atollsList, setAtollsList] = useState([]);
+  const [islandsList, setIslandsList] = useState([]);
+  const [islandsLoading, setIslandsLoading] = useState(false);
+  const [bedTypesList, setBedTypesList] = useState([]);
 
   // Search Filter State
   const [destination, setDestination] = useState({
@@ -173,24 +171,82 @@ const HeroSection = () => {
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
 
+  // Fetch Atolls & Bed Types from filter-options API
+  useEffect(() => {
+    let isCancelled = false;
+    getFilterOptions(lang)
+      .then((res) => {
+        if (isCancelled) return;
+        if (res?.success) {
+          setAtollsList(Array.isArray(res.data?.atolls) ? res.data.atolls : []);
+          setBedTypesList(Array.isArray(res.data?.bedTypes) ? res.data.bedTypes : []);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [lang]);
+
+  // Fetch Islands dynamically whenever selected Atoll changes
+  useEffect(() => {
+    if (!destination.atoll) {
+      setIslandsList([]);
+      return;
+    }
+
+    let isCancelled = false;
+    setIslandsLoading(true);
+    getIslandsByAtoll(destination.atoll, lang)
+      .then((res) => {
+        if (isCancelled) return;
+        const list = Array.isArray(res?.data?.islands)
+          ? res.data.islands
+          : Array.isArray(res?.data)
+          ? res.data
+          : [];
+        setIslandsList(list);
+      })
+      .catch(() => {
+        if (!isCancelled) setIslandsList([]);
+      })
+      .finally(() => {
+        if (!isCancelled) setIslandsLoading(false);
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [destination.atoll, lang]);
+
   const handleSelectChange = (e) => {
     const { name, value } = e.target;
     setDestination((prev) => ({
       ...prev,
       [name]: value,
-      ...(name === "atoll" ? { island: "" } : {})
+      ...(name === "atoll" ? { island: "" } : {}),
+      ...(name === "checkIn" && prev.checkOut && value && new Date(prev.checkOut) <= new Date(value)
+        ? { checkOut: "" }
+        : {})
     }));
   };
 
   const handleSearch = (e) => {
     e.preventDefault();
-    console.log("Searching with:", { ...destination, rooms, adults, children });
-    navigate("/room-list");
-  };
+    const params = new URLSearchParams();
+    if (destination.atoll) params.set("atollId", destination.atoll);
+    if (destination.island) params.set("islandId", destination.island);
+    if (destination.roomType) params.set("bedTypeId", destination.roomType);
+    if (destination.checkIn) params.set("checkIn", destination.checkIn);
+    if (destination.checkOut) params.set("checkOut", destination.checkOut);
+    if (rooms) params.set("rooms", String(rooms));
+    if (adults) params.set("adults", String(adults));
+    if (children > 0) params.set("children", String(children));
 
-  const availableIslands = destination.atoll && ATOLL_ISLANDS[destination.atoll]
-    ? ATOLL_ISLANDS[destination.atoll]
-    : Object.values(ATOLL_ISLANDS).flat().slice(0, 14);
+    const qs = params.toString();
+    navigate(qs ? `/room-list?${qs}` : "/room-list");
+  };
 
   // Today's date string for min date in picker
   const todayStr = new Date().toISOString().split('T')[0];
@@ -266,12 +322,14 @@ const HeroSection = () => {
                         onChange={handleSelectChange}
                       >
                         <option value="">{t("allAtolls")}</option>
-                        <option value="HaaAlif">Haa Alif Atoll</option>
-                        <option value="HaaDhaalu">Haa Dhaalu Atoll</option>
-                        <option value="Kaafu">Kaafu Atoll (Malé)</option>
-                        <option value="AlifAlif">Alif Alif Atoll</option>
-                        <option value="AlifDhaal">Alif Dhaal (Ari)</option>
-                        <option value="Baa">Baa Atoll (UNESCO)</option>
+                        {atollsList.map((atoll) => {
+                          const atollId = atoll.id || atoll._id;
+                          return (
+                            <option key={atollId} value={atollId}>
+                              {atoll.name}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                   </div>
@@ -289,13 +347,19 @@ const HeroSection = () => {
                         className="hero-form-select"
                         value={destination.island}
                         onChange={handleSelectChange}
+                        disabled={!destination.atoll || islandsLoading}
                       >
-                        <option value="">{t("selectIsland")}</option>
-                        {availableIslands.map((isl) => (
-                          <option key={isl} value={isl}>
-                            {isl}
-                          </option>
-                        ))}
+                        <option value="">
+                          {islandsLoading ? "Loading..." : t("selectIsland")}
+                        </option>
+                        {islandsList.map((isl) => {
+                          const islId = isl.id || isl._id;
+                          return (
+                            <option key={islId} value={islId}>
+                              {isl.name}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                   </div>
@@ -315,12 +379,14 @@ const HeroSection = () => {
                         onChange={handleSelectChange}
                       >
                         <option value="">{t("allRoomTypes")}</option>
-                        <option value="Single Room">Single Room</option>
-                        <option value="Double Room">Double Room</option>
-                        <option value="Deluxe Room">Deluxe Room</option>
-                        <option value="Water Villa">Water Villa</option>
-                        <option value="Beach Villa">Beach Villa</option>
-                        <option value="Family Suite">Family Suite</option>
+                        {bedTypesList.map((bed) => {
+                          const bedId = bed.id || bed._id;
+                          return (
+                            <option key={bedId} value={bedId}>
+                              {bed.name}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                   </div>

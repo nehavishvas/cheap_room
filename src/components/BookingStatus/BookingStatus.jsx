@@ -5,6 +5,7 @@ import Footer from "../Footer";
 import FooterCopyRight from "../FooterCopyRight";
 import { getCookie } from "../../utils/cookieUtils";
 import { createBmlPaymentSession, verifyBmlPayment } from "../../api/bookingApi";
+import { verifyActivityBmlPayment } from "../../api/activitiesApi";
 
 const BML_STORAGE_KEY = "bml_pending_payment";
 
@@ -46,6 +47,9 @@ const BookingStatus = () => {
     stored.transactionId ||
     "";
   const guesthouseId = stored.guesthouseId || "";
+  const [isActivityPayment] = useState(
+    () => searchParams.get("type") === "activity" || stored.type === "activity"
+  );
 
   const [verifying, setVerifying] = useState(true);
   const [verifyResult, setVerifyResult] = useState(null);
@@ -74,10 +78,16 @@ const BookingStatus = () => {
         ...(transactionId ? { transactionId } : {}),
       };
 
-      const res = await verifyBmlPayment(payload, token);
+      const res = isActivityPayment
+        ? await verifyActivityBmlPayment(payload, token)
+        : await verifyBmlPayment(payload, token);
       setVerifyResult(res);
 
-      if (res?.success && res?.data?.bookingStatus === "confirmed") {
+      if (
+        res?.success &&
+        (res?.data?.bookingStatus === "confirmed" ||
+          res?.data?.paymentStatus === "paid")
+      ) {
         clearStoredBmlSession();
       } else if (!res?.success) {
         setVerifyError(res?.message || "Payment verification failed.");
@@ -92,7 +102,7 @@ const BookingStatus = () => {
     } finally {
       setVerifying(false);
     }
-  }, [bookingId, transactionId, token]);
+  }, [bookingId, transactionId, token, isActivityPayment]);
 
   useEffect(() => {
     runVerification();
@@ -135,10 +145,16 @@ const BookingStatus = () => {
     }
   };
 
-  const isConfirmed = Boolean(
-    verifyResult?.success && verifyResult?.data?.bookingStatus === "confirmed"
-  );
   const resultData = verifyResult?.data || {};
+  const actualPaymentStatus = String(resultData.paymentStatus || "").toLowerCase();
+  const actualBookingStatus = String(
+    resultData.bookingStatus || resultData.status || ""
+  ).toLowerCase();
+  const isConfirmed = Boolean(
+    verifyResult?.success &&
+      (actualPaymentStatus === "paid" || actualBookingStatus === "confirmed")
+  );
+  const isAwaitingHostConfirmation = actualBookingStatus === "pending";
 
   return (
     <>
@@ -242,10 +258,15 @@ const BookingStatus = () => {
                         <i className="fa-solid fa-check" />
                       </div>
                       <h4 className="fw-bold mb-2" style={{ color: "#10312F" }}>
-                        Booking Confirmed!
+                        {isAwaitingHostConfirmation
+                          ? "Payment Received! Awaiting Host Confirmation"
+                          : "Booking Confirmed!"}
                       </h4>
                       <p className="text-muted small mb-4">
-                        {verifyResult?.message || "Your BML payment has been verified and booking confirmed."}
+                        {verifyResult?.message ||
+                          (isAwaitingHostConfirmation
+                            ? "Your payment has been received. Your booking is currently awaiting host confirmation."
+                            : "Your BML payment has been verified and booking confirmed.")}
                       </p>
 
                       <div className="booking-detail-box text-start mb-4">
@@ -273,11 +294,17 @@ const BookingStatus = () => {
                             </span>
                           </div>
                         )}
-                        {resultData.bookingStatus && (
+                        {(resultData.bookingStatus || resultData.status) && (
                           <div className="booking-detail-row">
                             <span className="text-muted">Booking Status</span>
-                            <span className="badge bg-success text-capitalize">
-                              {resultData.bookingStatus}
+                            <span
+                              className={`badge ${
+                                isAwaitingHostConfirmation
+                                  ? "bg-warning text-dark"
+                                  : "bg-success"
+                              } text-capitalize`}
+                            >
+                              {resultData.bookingStatus || resultData.status}
                             </span>
                           </div>
                         )}
@@ -294,9 +321,18 @@ const BookingStatus = () => {
                         <button
                           type="button"
                           className="booking-modal-primary-btn"
-                          onClick={() => navigate("/booking-history")}
+                          onClick={() =>
+                            navigate(
+                              isActivityPayment
+                                ? "/activity-bookings"
+                                : "/booking-history"
+                            )
+                          }
                         >
-                          View Booking History <i className="fa-solid fa-arrow-right ms-1" />
+                          {isActivityPayment
+                            ? "View Activities Booking History"
+                            : "View Booking History"}{" "}
+                          <i className="fa-solid fa-arrow-right ms-1" />
                         </button>
                       </div>
                     </>

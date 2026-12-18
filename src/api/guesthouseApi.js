@@ -3,6 +3,33 @@ import { API_BASE_URL } from "./apiConfig";
 
 export { API_BASE_URL };
 
+// In-flight request deduplication & short-lived cache for shared public metadata APIs
+const CACHE_TTL_MS = 60 * 1000;
+const responseCache = new Map();
+const inFlightRequests = new Map();
+
+const cachedGet = (cacheKey, fetcher) => {
+  const cached = responseCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return Promise.resolve(cached.data);
+  }
+  if (inFlightRequests.has(cacheKey)) {
+    return inFlightRequests.get(cacheKey);
+  }
+  const promise = fetcher()
+    .then((data) => {
+      if (data?.success) {
+        responseCache.set(cacheKey, { data, timestamp: Date.now() });
+      }
+      return data;
+    })
+    .finally(() => {
+      inFlightRequests.delete(cacheKey);
+    });
+  inFlightRequests.set(cacheKey, promise);
+  return promise;
+};
+
 /**
  * Fetch public guesthouses list with search, filter, sort, pagination & language params
  */
@@ -84,22 +111,24 @@ export const getGuestHouseDetails = async (id, lang = "en") => {
  * Fetch filter options (atolls) with language query param
  */
 export const getFilterOptions = async (lang = "en") => {
-  const response = await axios.get(`${API_BASE_URL}/api/public/filter-options`, {
-    params: { lang },
+  return cachedGet(`filter-options:${lang}`, async () => {
+    const response = await axios.get(`${API_BASE_URL}/api/public/filter-options`, {
+      params: { lang },
+    });
+    return response.data;
   });
-
-  return response.data;
 };
 
 /**
  * Fetch islands for a selected atoll by atollId and language query param
  */
 export const getIslandsByAtoll = async (atollId, lang = "en") => {
-  const response = await axios.get(`${API_BASE_URL}/api/public/islands`, {
-    params: { lang, atollId },
+  return cachedGet(`islands:${atollId}:${lang}`, async () => {
+    const response = await axios.get(`${API_BASE_URL}/api/public/islands`, {
+      params: { lang, atollId },
+    });
+    return response.data;
   });
-
-  return response.data;
 };
 
 /**
@@ -158,24 +187,16 @@ export const getFavoritesList = async (token) => {
 /**
  * Fetch active property types for Header navigation tabs
  */
-export const getPropertyTypes = async (lang = "en", token = null) => {
-  const headers = {
-    "Content-Type": "application/json",
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const response = await axios.post(
-    `${API_BASE_URL}/api/guesthouse/property-types/list`,
-    {},
-    {
-      params: { lang },
-      headers,
-    }
-  );
-
-  return response.data;
+export const getPropertyTypes = async (lang = "en") => {
+  return cachedGet(`property-types:${lang}`, async () => {
+    const response = await axios.get(
+      `${API_BASE_URL}/api/guesthouse/property-types/list`,
+      {
+        params: { lang },
+      }
+    );
+    return response.data;
+  });
 };
 
 /**

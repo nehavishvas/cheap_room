@@ -357,22 +357,24 @@ arrows: true,
 
 <script type="text/javascript">
   document.addEventListener('DOMContentLoaded', function () {
-    const picker = new Litepicker({
-      element: document.getElementById('daterange'),
-      singleMode: false,
-      numberOfMonths: 2,
-      numberOfColumns: 2,
-      format: 'DD MMM YYYY',
-      minDate: new Date().toISOString().split('T')[0],
-      tooltipText: {
-        one: 'day',
-        other: 'days'
-      },
-      tooltipNumber: (totalDays) => totalDays - 1,
-      autoApply: true
-    });
+    const dateRangeEl = document.getElementById('daterange');
+    if (dateRangeEl && typeof Litepicker !== 'undefined') {
+      new Litepicker({
+        element: dateRangeEl,
+        singleMode: false,
+        numberOfMonths: 2,
+        numberOfColumns: 2,
+        format: 'DD MMM YYYY',
+        minDate: new Date().toISOString().split('T')[0],
+        tooltipText: {
+          one: 'day',
+          other: 'days'
+        },
+        tooltipNumber: (totalDays) => totalDays - 1,
+        autoApply: true
+      });
+    }
   });
-
 </script>
 
 <script type="text/javascript">
@@ -382,60 +384,62 @@ arrows: true,
   const maxPriceInput = document.getElementById('max-price');
   const sliderRange = document.getElementById('slider-range');
 
-  const formatNumber = (num) => num.toLocaleString('en-IN');
+  if (minRange && maxRange && minPriceInput && maxPriceInput && sliderRange) {
+    const formatNumber = (num) => num.toLocaleString('en-IN');
 
-  const updateSliderRange = () => {
-    const min = parseInt(minRange.value);
-    const max = parseInt(maxRange.value);
-    const rangeWidth = maxRange.max - minRange.min;
+    const updateSliderRange = () => {
+      const min = parseInt(minRange.value);
+      const max = parseInt(maxRange.value);
+      const rangeWidth = maxRange.max - minRange.min;
 
-    const left = ((min - minRange.min) / rangeWidth) * 100;
-    const right = ((max - minRange.min) / rangeWidth) * 100;
+      const left = ((min - minRange.min) / rangeWidth) * 100;
+      const right = ((max - minRange.min) / rangeWidth) * 100;
 
-    sliderRange.style.left = `${left}%`;
-    sliderRange.style.width = `${right - left}%`;
-  };
+      sliderRange.style.left = `${left}%`;
+      sliderRange.style.width = `${right - left}%`;
+    };
 
-  minRange.addEventListener('input', () => {
-    let minVal = parseInt(minRange.value);
-    let maxVal = parseInt(maxRange.value);
-    if (minVal > maxVal - 1000) {
-      minVal = maxVal - 1000;
-      minRange.value = minVal;
-    }
-    minPriceInput.value = formatNumber(minVal);
-    updateSliderRange();
-  });
+    minRange.addEventListener('input', () => {
+      let minVal = parseInt(minRange.value);
+      let maxVal = parseInt(maxRange.value);
+      if (minVal > maxVal - 1000) {
+        minVal = maxVal - 1000;
+        minRange.value = minVal;
+      }
+      minPriceInput.value = formatNumber(minVal);
+      updateSliderRange();
+    });
 
-  maxRange.addEventListener('input', () => {
-    let minVal = parseInt(minRange.value);
-    let maxVal = parseInt(maxRange.value);
-    if (maxVal < minVal + 1000) {
-      maxVal = minVal + 1000;
-      maxRange.value = maxVal;
-    }
-    maxPriceInput.value = formatNumber(maxVal);
-    updateSliderRange();
-  });
+    maxRange.addEventListener('input', () => {
+      let minVal = parseInt(minRange.value);
+      let maxVal = parseInt(maxRange.value);
+      if (maxVal < minVal + 1000) {
+        maxVal = minVal + 1000;
+        maxRange.value = maxVal;
+      }
+      maxPriceInput.value = formatNumber(maxVal);
+      updateSliderRange();
+    });
 
-  minPriceInput.addEventListener('change', () => {
-    let val = parseInt(minPriceInput.value.replace(/,/g, '')) || 0;
-    val = Math.max(0, Math.min(val, parseInt(maxRange.value) - 1000));
-    minRange.value = val;
-    minPriceInput.value = formatNumber(val);
-    updateSliderRange();
-  });
+    minPriceInput.addEventListener('change', () => {
+      let val = parseInt(minPriceInput.value.replace(/,/g, '')) || 0;
+      val = Math.max(0, Math.min(val, parseInt(maxRange.value) - 1000));
+      minRange.value = val;
+      minPriceInput.value = formatNumber(val);
+      updateSliderRange();
+    });
 
-  maxPriceInput.addEventListener('change', () => {
-    let val = parseInt(maxPriceInput.value.replace(/,/g, '')) || 0;
-    val = Math.max(parseInt(minRange.value) + 1000, Math.min(val, 119970));
-    maxRange.value = val;
-    maxPriceInput.value = formatNumber(val);
-    updateSliderRange();
-  });
+    maxPriceInput.addEventListener('change', () => {
+      let val = parseInt(maxPriceInput.value.replace(/,/g, '')) || 0;
+      val = Math.max(parseInt(minRange.value) + 1000, Math.min(val, 119970));
+      maxRange.value = val;
+      maxPriceInput.value = formatNumber(val);
+      updateSliderRange();
+    });
 
-  // Initialize on load
-  window.addEventListener('DOMContentLoaded', updateSliderRange); 
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', updateSliderRange);
+  }
 </script>
 
 
@@ -484,6 +488,7 @@ arrows: true,
   document.addEventListener("DOMContentLoaded", () => {
     const dropdownBtn = document.getElementById("sortDropdownBtn");
     const dropdownList = document.getElementById("sortOptionsList");
+    if (!dropdownBtn || !dropdownList) return;
 
     dropdownBtn.addEventListener("click", () => {
       const expanded = dropdownBtn.getAttribute("aria-expanded") === "true";

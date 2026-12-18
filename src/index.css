@@ -611,6 +611,7 @@
   color: #16a34a;
 }
 
+.booking-pagination-wrap,
 .booking-pagination-bar {
   display: flex;
   align-items: center;
@@ -626,6 +627,7 @@
   font-family: var(--font-primary, "Inter", sans-serif);
 }
 
+.booking-pagination-info,
 .pagination-info-text {
   font-size: 13.5px;
   font-weight: 500;
@@ -1282,4 +1284,55 @@
   border-radius: 14px;
   background: #F6F1E8;
   border: 1px solid #eadfcd;
+}
+
+/* Home Recommended Cards Action Buttons Layout & Spacing */
+.modern-room-card .room-card-actions {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid #f1ece3;
+}
+
+.modern-room-card .btn-room-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-family: var(--font-primary, "Inter", sans-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.modern-room-card .btn-room-action.outline {
+  border: 1.5px solid #10312F;
+  color: #10312F;
+  background: #ffffff;
+}
+
+.modern-room-card .btn-room-action.outline:hover {
+  background: #F6F1E8;
+  border-color: #10312F;
+  color: #10312F;
+}
+
+.modern-room-card .btn-room-action.primary {
+  background: #F29E4C;
+  border: 1.5px solid #F29E4C;
+  color: #ffffff;
+}
+
+.modern-room-card .btn-room-action.primary:hover {
+  background: #e08b38;
+  border-color: #e08b38;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(242, 158, 76, 0.28);
 }

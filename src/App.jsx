@@ -16,14 +16,18 @@ import PrivacyPolicy from './components/CMS pages/PrivacyPolicy';
 import TermAndConditions from './components/CMS pages/TermAndConditions';
 import MyAccount from './components/UserProfile/MyAccount';
 import BookingStatus from './components/BookingStatus/BookingStatus';
+import Activities from './components/Activities/Activities';
+import ActivityDetails from './components/Activities/ActivityDetails';
 import { LanguageProvider } from './context/LanguageContext';
+import { CurrencyProvider } from './context/CurrencyContext';
 
 function App() {
 
   console.log("24-11-26, 11:15")
   return (
     <LanguageProvider>
-      <BrowserRouter>
+      <CurrencyProvider>
+        <BrowserRouter>
         <Routes>
           <Route path='/' element={<Home />} />
           <Route path='/home' element={<Home />} />
@@ -42,11 +46,15 @@ function App() {
           <Route path='/my-account' element={<MyAccount />} />
           <Route path='/wallet' element={<MyAccount />} />
           <Route path='/booking-history' element={<MyAccount />} />
+          <Route path='/activity-bookings' element={<MyAccount />} />
           <Route path='/reviews' element={<MyAccount />} />
           <Route path='/notifications' element={<MyAccount />} />
           <Route path='/booking-status' element={<BookingStatus />} />
+          <Route path='/activities' element={<Activities />} />
+          <Route path='/activity-details' element={<ActivityDetails />} />
         </Routes>
-      </BrowserRouter>
+        </BrowserRouter>
+      </CurrencyProvider>
     </LanguageProvider>
   )
 }

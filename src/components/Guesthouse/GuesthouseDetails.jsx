@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link, useSearchParams, useParams, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import Header from "../Header";
@@ -18,7 +18,13 @@ import {
   createBooking,
   createBmlPaymentSession,
 } from "../../api/bookingApi";
+import {
+  getCustomerPromosList,
+  applyPromoCode,
+  showCustomerPromoDetails,
+} from "../../api/promoApi";
 import { useLanguage } from "../../context/LanguageContext";
+import { useCurrency } from "../../context/CurrencyContext";
 
 // Simple Room Photo Slider Component for multiple room images
 const RoomPhotoSlider = ({ photos, primaryPhoto, roomNo, title }) => {
@@ -117,6 +123,7 @@ const GuesthouseDetails = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const { lang, t } = useLanguage();
+  const { currencySymbol } = useCurrency();
 
   const [activeTab, setActiveTab] = useState("Rooms");
   const [galleryMode, setGalleryMode] = useState("mosaic");
@@ -124,6 +131,8 @@ const GuesthouseDetails = () => {
   const [isWishlist, setIsWishlist] = useState(false);
   const [favoriteLoading, setFavoriteLoading] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const shareMenuRef = useRef(null);
   const [reviewsData, setReviewsData] = useState({
     count: 0,
     averageRating: 0,
@@ -152,6 +161,9 @@ const GuesthouseDetails = () => {
   // API #18 Booking Summary & Promo State
   const [promoCodeInput, setPromoCodeInput] = useState("");
   const [appliedPromoCode, setAppliedPromoCode] = useState("");
+  const [availablePromos, setAvailablePromos] = useState([]);
+  const [promoApplying, setPromoApplying] = useState(false);
+  const [promoError, setPromoError] = useState("");
   const [bookingSummary, setBookingSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
@@ -290,10 +302,22 @@ const GuesthouseDetails = () => {
   const hasValidDates = () =>
     Boolean(checkIn && checkOut && new Date(checkOut) > new Date(checkIn));
 
-  // API #17: Live filter Available Rooms whenever dates or guest counts change (when logged in)
+  // API #17: Live filter Available Rooms whenever valid dates AND at least 1 adult are selected
   useEffect(() => {
+    if (!guesthouseId || !hasValidDates() || adultsCount < 1) {
+      setAvailableRoomsList(null);
+      setAvailableRoomsCount(0);
+      setAvailableRoomsError("");
+      setAvailableRoomsMessage("");
+      setSelectedRoomIds([]);
+      setBookingSummary(null);
+      setSummaryError("");
+      return;
+    }
+
     const token = getAuthToken();
-    if (!guesthouseId || !token || !hasValidDates()) {
+    if (!token) {
+      setIsLoginGateOpen(true);
       return;
     }
 
@@ -313,8 +337,8 @@ const GuesthouseDetails = () => {
             guesthouseId,
             checkIn,
             checkOut,
-            ...(adultsCount > 0 ? { num_of_adults: adultsCount } : {}),
-            ...(childrenCount > 0 ? { num_of_child: childrenCount } : {}),
+            num_of_adults: adultsCount,
+            num_of_child: Math.max(0, childrenCount),
           },
           token
         );
@@ -488,10 +512,55 @@ const GuesthouseDetails = () => {
     return diffDays > 0 ? diffDays : 0;
   };
 
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (shareMenuRef.current && !shareMenuRef.current.contains(e.target)) {
+        setIsShareOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  // Fetch active promos for logged-in customer (API #96)
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) {
+      setAvailablePromos([]);
+      return;
+    }
+    let isCancelled = false;
+    getCustomerPromosList(token)
+      .then((res) => {
+        if (isCancelled) return;
+        const list = Array.isArray(res?.data)
+          ? res.data
+          : Array.isArray(res?.data?.promos)
+          ? res.data.promos
+          : Array.isArray(res?.promos)
+          ? res.promos
+          : [];
+        setAvailablePromos(list);
+      })
+      .catch(() => {
+        if (!isCancelled) setAvailablePromos([]);
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
+
   const handleShareClick = () => {
+    setIsShareOpen((prev) => !prev);
+  };
+
+  const handleCopyShareLink = () => {
     navigator.clipboard?.writeText(window.location.href);
     setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2500);
+    setTimeout(() => {
+      setCopiedLink(false);
+      setIsShareOpen(false);
+    }, 1500);
   };
 
   const handleToggleFavorite = async () => {
@@ -722,59 +791,7 @@ const GuesthouseDetails = () => {
     Boolean(bookingSummary);
 
   // API #17: Manual Check / Refresh Available Rooms by dates & guests (requires login token)
-  const handleCheckAvailability = async () => {
-    const token = getAuthToken();
-    if (!token) {
-      setIsLoginGateOpen(true);
-      return;
-    }
-
-    if (!hasValidDates()) {
-      return;
-    }
-
-    try {
-      setAvailableRoomsLoading(true);
-      setAvailableRoomsError("");
-      setAvailableRoomsMessage("");
-      setSelectedRoomIds([]);
-      setBookingSummary(null);
-      setSummaryError("");
-
-      const res = await getAvailableRooms(
-        {
-          guesthouseId,
-          checkIn,
-          checkOut,
-          ...(adultsCount > 0 ? { num_of_adults: adultsCount } : {}),
-          ...(childrenCount > 0 ? { num_of_child: childrenCount } : {}),
-        },
-        token
-      );
-
-      if (res?.success) {
-        const flat = normalizeAvailableRooms(res.data);
-        setAvailableRoomsList(flat);
-        setAvailableRoomsCount(Number(res.NoOfRooms ?? flat.length));
-        setAvailableRoomsMessage(res?.message || "");
-        setActiveTab("Rooms");
-      } else {
-        setAvailableRoomsList([]);
-        setAvailableRoomsCount(0);
-        setAvailableRoomsError(res?.message || "");
-      }
-    } catch (err) {
-      if (err.response?.status === 401 || err.response?.status === 403) {
-        setIsLoginGateOpen(true);
-        return;
-      }
-      setAvailableRoomsList([]);
-      setAvailableRoomsCount(0);
-      setAvailableRoomsError(err.response?.data?.message || err.message || "");
-    } finally {
-      setAvailableRoomsLoading(false);
-    }
-  };
+  // Check Availability handled automatically by useEffect when dates + adults >= 1 are selected
 
   // Multi-room toggle selection: supports selecting multiple rooms & clicking again to deselect
   const handleToggleRoomSelection = (roomId) => {
@@ -792,7 +809,7 @@ const GuesthouseDetails = () => {
     );
   };
 
-  const handleApplyPromo = () => {
+  const handleApplyPromo = async (overrideCode) => {
     const token = getAuthToken();
     if (!token) {
       setIsLoginGateOpen(true);
@@ -800,15 +817,43 @@ const GuesthouseDetails = () => {
     }
     if (selectedRoomIds.length === 0 || availableRoomsError) return;
 
-    const cleanCode = promoCodeInput.trim();
+    const cleanCode = String(overrideCode ?? promoCodeInput).trim().toUpperCase();
     if (!cleanCode) return;
-    setSummaryError("");
-    setAppliedPromoCode(cleanCode);
+
+    try {
+      setPromoApplying(true);
+      setPromoError("");
+      const baseAmt = Number(
+        bookingSummary?.basePrice ??
+          bookingSummary?.amount ??
+          bookingSummary?.totalAmount ??
+          bookingSummary?.finalAmount ??
+          0
+      );
+      const res = await applyPromoCode(
+        { promoCode: cleanCode, amount: baseAmt },
+        token
+      );
+      if (res?.success) {
+        setPromoCodeInput(cleanCode);
+        setAppliedPromoCode(cleanCode);
+        setSummaryError("");
+      } else {
+        setPromoError(res?.message || "Invalid promo code.");
+      }
+    } catch (err) {
+      setPromoError(
+        err.response?.data?.message || err.message || "Invalid promo code."
+      );
+    } finally {
+      setPromoApplying(false);
+    }
   };
 
   const handleClearPromo = () => {
     setPromoCodeInput("");
     setAppliedPromoCode("");
+    setPromoError("");
     setSummaryError("");
   };
 
@@ -918,6 +963,7 @@ const GuesthouseDetails = () => {
             totalPrice: summaryFinalTotal,
             currency: "MVR",
             redirectUrl,
+            ...(appliedPromoCode ? { promoCode: appliedPromoCode } : {}),
           },
           token
         );
@@ -953,6 +999,7 @@ const GuesthouseDetails = () => {
           discount: summaryDiscount,
           totalPrice: summaryFinalTotal,
           paymentMethod: selectedPaymentMethod,
+          ...(appliedPromoCode ? { promoCode: appliedPromoCode } : {}),
         },
         token
       );
@@ -1098,15 +1145,87 @@ const GuesthouseDetails = () => {
                       {isWishlist ? t("removeFromFavorites") : t("addToFavorites")}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="guesthouse-action-btn"
-                    onClick={handleShareClick}
-                    title="Share this property"
-                  >
-                    <i className="fa-solid fa-share-nodes" />
-                    {copiedLink ? t("copied") : t("share")}
-                  </button>
+                  <div className="position-relative d-inline-block" ref={shareMenuRef}>
+                    <button
+                      type="button"
+                      className="guesthouse-action-btn"
+                      onClick={handleShareClick}
+                      title="Share this property"
+                      aria-expanded={isShareOpen}
+                    >
+                      <i className="fa-solid fa-share-nodes" />
+                      {copiedLink ? t("copied") : t("share")}
+                    </button>
+
+                    {isShareOpen && (
+                      <div
+                        className="position-absolute end-0 mt-2 bg-white border rounded-4 shadow-lg p-2"
+                        style={{ width: "215px", zIndex: 1050 }}
+                      >
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(
+                            `${title} - ${window.location.href}`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-sm w-100 text-start d-flex align-items-center gap-2 rounded-3 py-2 px-3 text-dark text-decoration-none"
+                          onClick={() => setIsShareOpen(false)}
+                        >
+                          <i
+                            className="fa-brands fa-whatsapp"
+                            style={{ color: "#25D366", fontSize: "16px", width: "18px" }}
+                          />
+                          <span>WhatsApp</span>
+                        </a>
+                        <a
+                          href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+                            window.location.href
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-sm w-100 text-start d-flex align-items-center gap-2 rounded-3 py-2 px-3 text-dark text-decoration-none"
+                          onClick={() => setIsShareOpen(false)}
+                        >
+                          <i
+                            className="fa-brands fa-facebook"
+                            style={{ color: "#1877F2", fontSize: "16px", width: "18px" }}
+                          />
+                          <span>Facebook</span>
+                        </a>
+                        <a
+                          href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(
+                            title
+                          )}&url=${encodeURIComponent(window.location.href)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-sm w-100 text-start d-flex align-items-center gap-2 rounded-3 py-2 px-3 text-dark text-decoration-none"
+                          onClick={() => setIsShareOpen(false)}
+                        >
+                          <i
+                            className="fa-brands fa-x-twitter"
+                            style={{ color: "#0f172a", fontSize: "15px", width: "18px" }}
+                          />
+                          <span>X (Twitter)</span>
+                        </a>
+                        <hr className="my-1" />
+                        <button
+                          type="button"
+                          className="btn btn-sm w-100 text-start d-flex align-items-center gap-2 rounded-3 py-2 px-3 text-dark"
+                          onClick={handleCopyShareLink}
+                        >
+                          <i
+                            className={`fa-solid ${copiedLink ? "fa-check" : "fa-link"}`}
+                            style={{
+                              color: copiedLink ? "#16a34a" : "#F29E4C",
+                              fontSize: "14px",
+                              width: "18px",
+                            }}
+                          />
+                          <span>{copiedLink ? t("copied") : (lang === "cn" ? "复制链接" : "Copy Link")}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1421,18 +1540,18 @@ const GuesthouseDetails = () => {
                                 <div className="room-card-footer">
                                   <div className="room-pricing-box">
                                     <h5>
-                                      ${Number(room.pricePerNight || 0).toLocaleString()}{" "}
+                                      {currencySymbol}{Number(room.pricePerNight || 0).toLocaleString()}{" "}
                                       <span>{t("perNight")}</span>
                                     </h5>
                                     <div className="room-rates-pills">
                                       {room.priceWeekly !== undefined && (
                                         <span className="room-rate-chip">
-                                          {t("weekly")}: ${Number(room.priceWeekly).toLocaleString()}
+                                          {t("weekly")}: {currencySymbol}{Number(room.priceWeekly).toLocaleString()}
                                         </span>
                                       )}
                                       {room.priceMonthly !== undefined && (
                                         <span className="room-rate-chip">
-                                          {t("monthly")}: ${Number(room.priceMonthly).toLocaleString()}
+                                          {t("monthly")}: {currencySymbol}{Number(room.priceMonthly).toLocaleString()}
                                         </span>
                                       )}
                                     </div>
@@ -1766,14 +1885,14 @@ const GuesthouseDetails = () => {
                         <div className="price-active-rate">
                           {bookingSummary ? (
                             <>
-                              ${summaryFinalTotal.toLocaleString()}{" "}
+                              {currencySymbol}{summaryFinalTotal.toLocaleString()}{" "}
                               <span>
                                 / {summaryNights} Night{summaryNights > 1 ? "s" : ""}
                               </span>
                             </>
                           ) : (
                             <>
-                              ${startingNightlyRate.toLocaleString()} <span>{t("perNight")}</span>
+                              {currencySymbol}{startingNightlyRate.toLocaleString()} <span>{t("perNight")}</span>
                             </>
                           )}
                         </div>
@@ -1852,22 +1971,11 @@ const GuesthouseDetails = () => {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        className="booking-check-avail-btn"
-                        onClick={handleCheckAvailability}
-                        disabled={availableRoomsLoading}
-                      >
-                        {availableRoomsLoading ? (
-                          <>
-                            <i className="fa-solid fa-spinner fa-spin" />
-                          </>
-                        ) : (
-                          <>
-                            <i className="fa-solid fa-calendar-check" /> Check Availability
-                          </>
-                        )}
-                      </button>
+                      {availableRoomsLoading && (
+                        <div className="small text-muted mb-2">
+                          <i className="fa-solid fa-spinner fa-spin me-1" /> Checking availability...
+                        </div>
+                      )}
 
                       {availableRoomsError && (
                         <small className="text-danger d-block mb-2">{availableRoomsError}</small>
@@ -1909,20 +2017,77 @@ const GuesthouseDetails = () => {
                             <button
                               type="button"
                               className="promo-apply-btn"
-                              onClick={handleApplyPromo}
-                              disabled={!promoCodeInput.trim() || summaryLoading}
+                              onClick={() => handleApplyPromo()}
+                              disabled={!promoCodeInput.trim() || summaryLoading || promoApplying}
                             >
-                              Apply
+                              {promoApplying ? "..." : "Apply"}
                             </button>
                           )}
                         </div>
-                        {appliedPromoCode && !summaryError && (
+                        {availablePromos.length > 0 && !appliedPromoCode && (
+                          <div className="d-flex flex-wrap gap-1 mt-2">
+                            {availablePromos.slice(0, 4).map((p) => (
+                              <div
+                                key={p.id || p._id || p.code}
+                                className="d-inline-flex align-items-center rounded-pill overflow-hidden"
+                                style={{
+                                  backgroundColor: "#fff7ed",
+                                  border: "1px dashed #F29E4C",
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  className="btn btn-sm px-2 py-0 border-0"
+                                  style={{
+                                    fontSize: "11px",
+                                    color: "#ea580c",
+                                    backgroundColor: "transparent",
+                                  }}
+                                  onClick={() => {
+                                    setPromoCodeInput(p.code);
+                                    if (selectedRoomIds.length > 0 && !availableRoomsError) {
+                                      handleApplyPromo(p.code);
+                                    }
+                                  }}
+                                >
+                                  <i className="fa-solid fa-tag me-1" />
+                                  {p.code}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm px-1 pe-2 py-0 border-0"
+                                  style={{
+                                    fontSize: "11px",
+                                    color: "#9a3412",
+                                    backgroundColor: "transparent",
+                                  }}
+                                  title="View promo details"
+                                  onClick={() => {
+                                    const token = getAuthToken();
+                                    if (token) {
+                                      showCustomerPromoDetails(
+                                        p.code,
+                                        token,
+                                        currencySymbol
+                                      );
+                                    }
+                                  }}
+                                >
+                                  <i className="fa-solid fa-circle-info" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {appliedPromoCode && !summaryError && !promoError && (
                           <small className="text-success fw-semibold d-block mt-1">
                             <i className="fa-solid fa-tag me-1" /> {appliedPromoCode} applied
                           </small>
                         )}
-                        {summaryError && (
-                          <small className="text-danger d-block mt-1">{summaryError}</small>
+                        {(promoError || summaryError) && (
+                          <small className="text-danger d-block mt-1">
+                            {promoError || summaryError}
+                          </small>
                         )}
                       </div>
 
@@ -1952,7 +2117,7 @@ const GuesthouseDetails = () => {
                                 <div className="breakdown-line">
                                   <span>{t("cleaningFee")}</span>
                                   <span>
-                                    $
+                                    {currencySymbol}
                                     {summaryCleaningFee.toLocaleString(undefined, {
                                       minimumFractionDigits: 2,
                                       maximumFractionDigits: 2,
@@ -1967,7 +2132,7 @@ const GuesthouseDetails = () => {
                                     {summaryTaxPercent > 0 ? ` (${summaryTaxPercent}%)` : ""}
                                   </span>
                                   <span>
-                                    $
+                                    {currencySymbol}
                                     {summaryTaxAmount.toLocaleString(undefined, {
                                       minimumFractionDigits: 2,
                                       maximumFractionDigits: 2,
@@ -1979,7 +2144,7 @@ const GuesthouseDetails = () => {
                                 <div className="breakdown-line text-success">
                                   <span>Promo Discount</span>
                                   <span>
-                                    -$
+                                    -{currencySymbol}
                                     {summaryDiscount.toLocaleString(undefined, {
                                       minimumFractionDigits: 2,
                                       maximumFractionDigits: 2,
@@ -1990,7 +2155,7 @@ const GuesthouseDetails = () => {
                               <div className="breakdown-line total">
                                 <span>{t("estimatedTotal")}</span>
                                 <span>
-                                  $
+                                  {currencySymbol}
                                   {summaryFinalTotal.toLocaleString(undefined, {
                                     minimumFractionDigits: 2,
                                     maximumFractionDigits: 2,
@@ -2216,7 +2381,7 @@ const GuesthouseDetails = () => {
                           <div className="booking-detail-row">
                             <span className="text-muted">Cleaning Fee</span>
                             <span>
-                              $
+                              {currencySymbol}
                               {summaryCleaningFee.toLocaleString(undefined, {
                                 minimumFractionDigits: 2,
                                 maximumFractionDigits: 2,
@@ -2230,7 +2395,7 @@ const GuesthouseDetails = () => {
                               Taxes{summaryTaxPercent > 0 ? ` (${summaryTaxPercent}%)` : ""}
                             </span>
                             <span>
-                              $
+                              {currencySymbol}
                               {summaryTaxAmount.toLocaleString(undefined, {
                                 minimumFractionDigits: 2,
                                 maximumFractionDigits: 2,
@@ -2244,7 +2409,7 @@ const GuesthouseDetails = () => {
                               Promo Discount{appliedPromoCode ? ` (${appliedPromoCode})` : ""}
                             </span>
                             <span>
-                              -$
+                              -{currencySymbol}
                               {summaryDiscount.toLocaleString(undefined, {
                                 minimumFractionDigits: 2,
                                 maximumFractionDigits: 2,

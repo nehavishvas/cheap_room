@@ -4,7 +4,12 @@ import axios from "axios";
 import { getCookie, setCookie, removeCookie } from "../utils/cookieUtils";
 import { API_ENDPOINTS } from "../utils/apiConfig";
 import { useLanguage } from "../context/LanguageContext";
+import { clearUserCurrencyInfo, saveUserCurrencyInfo } from "../context/CurrencyContext";
 import { getPropertyTypes } from "../api/guesthouseApi";
+import {
+  getNotificationNewCount,
+  invalidateNotificationCountCache,
+} from "../api/notificationsApi";
 
 const isValidAuthVal = (val) => Boolean(val && val !== "undefined" && val !== "null");
 
@@ -40,6 +45,7 @@ const Header = () => {
   const [isLangOpen, setIsLangOpen] = useState(false);
   const langRef = useRef(null);
   const [propertyTypes, setPropertyTypes] = useState([]);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
 
   // Sync auth state on mount and when storage / authChange fires
   useEffect(() => {
@@ -61,7 +67,7 @@ const Header = () => {
 
   // Ensure profile photo is synced in Header right after login even if login API omits profileImage
   useEffect(() => {
-    if (!isLoggedIn || userAvatar) return;
+    if (!isLoggedIn || userAvatar || sessionStorage.getItem("profilePhotoChecked")) return;
     const token = getCookie("token") || localStorage.getItem("token");
     if (!isValidAuthVal(token)) return;
 
@@ -80,7 +86,13 @@ const Header = () => {
       )
       .then((res) => {
         if (isCancelled) return;
-        const img = res.data?.data?.profileImage;
+        sessionStorage.setItem("profilePhotoChecked", "1");
+        const profileData = res.data?.data;
+        if (profileData) {
+          saveUserCurrencyInfo(profileData);
+          window.dispatchEvent(new Event("authChange"));
+        }
+        const img = profileData?.profileImage;
         if (img) {
           localStorage.setItem("profileImage", img);
           setCookie("profileImage", img, 7);
@@ -113,9 +125,7 @@ const Header = () => {
     let isCancelled = false;
     const loadPropertyTypes = async () => {
       try {
-        const token = getCookie("token") || localStorage.getItem("token");
-        const validToken = isValidAuthVal(token) ? token : null;
-        const res = await getPropertyTypes(selectedLang, validToken);
+        const res = await getPropertyTypes(selectedLang);
         if (!isCancelled && res?.success && Array.isArray(res.data)) {
           setPropertyTypes(res.data.filter((item) => item.status !== false));
         }
@@ -127,7 +137,36 @@ const Header = () => {
     return () => {
       isCancelled = true;
     };
-  }, [selectedLang, isLoggedIn]);
+  }, [selectedLang]);
+
+  // Fetch unread notification count for logged-in customer & sync on notificationsChange
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setUnreadNotificationsCount(0);
+      return;
+    }
+
+    let isCancelled = false;
+    const loadUnreadCount = (force = false) => {
+      const token = getCookie("token") || localStorage.getItem("token");
+      if (!isValidAuthVal(token)) return;
+      getNotificationNewCount(token, force)
+        .then((res) => {
+          if (!isCancelled && res?.success) {
+            setUnreadNotificationsCount(Number(res.unreadCount ?? 0));
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadUnreadCount(false);
+    const handleNotifChange = () => loadUnreadCount(true);
+    window.addEventListener("notificationsChange", handleNotifChange);
+    return () => {
+      isCancelled = true;
+      window.removeEventListener("notificationsChange", handleNotifChange);
+    };
+  }, [isLoggedIn]);
 
   const handleLanguageChange = (langCode) => {
     setLanguage(langCode);
@@ -147,6 +186,10 @@ const Header = () => {
     localStorage.removeItem("id");
     localStorage.removeItem("email");
     localStorage.removeItem("profileImage");
+    sessionStorage.removeItem("profilePhotoChecked");
+    clearUserCurrencyInfo();
+    invalidateNotificationCountCache();
+    setUnreadNotificationsCount(0);
     setIsLoggedIn(false);
     setUserAvatar("");
     setIsProfileOpen(false);
@@ -181,6 +224,7 @@ const Header = () => {
         propertyTypeId: ptId,
       };
     }),
+    { path: "/activities", label: t("navActivities", "Activities") },
   ];
 
   return (
@@ -231,7 +275,7 @@ const Header = () => {
             </ul>
 
             {/* Right Action: Language Switcher + Auth Buttons (when logged out) OR User Profile Menu (when logged in) */}
-            <div className="header-action-area">
+            <div className="header-action-area" style={{ gap: "18px" }}>
               {/* Language Dropdown */}
               <div className="header-lang-wrap" ref={langRef}>
                 <button
@@ -268,21 +312,71 @@ const Header = () => {
               </div>
 
               {!isLoggedIn ? (
-                <div className="header-auth-buttons">
-                  <Link to="/login" className="btn-header-signin">
-                    {t("signIn")}
-                  </Link>
-                  <Link to="/signup" className="btn-header-signup">
-                    {t("signUp")}
-                  </Link>
-                </div>
+                (() => {
+                  const isAuthPage = ["/login", "/signup", "/forgot-password"].includes(
+                    location.pathname
+                  );
+                  const existingRedirect = new URLSearchParams(location.search).get(
+                    "redirect"
+                  );
+                  const targetRedirect = isAuthPage
+                    ? existingRedirect
+                    : location.pathname !== "/"
+                    ? `${location.pathname}${location.search}`
+                    : "";
+                  const redirectSuffix = targetRedirect
+                    ? `?redirect=${encodeURIComponent(targetRedirect)}`
+                    : "";
+                  return (
+                    <div className="header-auth-buttons">
+                      <Link to={`/login${redirectSuffix}`} className="btn-header-signin">
+                        {t("signIn")}
+                      </Link>
+                      <Link to={`/signup${redirectSuffix}`} className="btn-header-signup">
+                        {t("signUp")}
+                      </Link>
+                    </div>
+                  );
+                })()
               ) : (
-                <div className="header-user-profile-wrap" ref={profileRef}>
+                <div className="d-flex align-items-center" style={{ gap: "18px" }}>
+                  <Link
+                    to="/notifications"
+                    className="btn position-relative rounded-circle d-flex align-items-center justify-content-center"
+                    style={{
+                      width: "40px",
+                      height: "40px",
+                      backgroundColor: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      color: "#334155",
+                    }}
+                    title={t("notifications", "Notifications")}
+                    aria-label={t("notifications", "Notifications")}
+                  >
+                    <i className="fa-regular fa-bell" style={{ fontSize: "16px" }} />
+                    {unreadNotificationsCount > 0 && (
+                      <span
+                        className="position-absolute top-0 start-100 translate-middle badge rounded-pill"
+                        style={{
+                          backgroundColor: "#F29E4C",
+                          color: "#fff",
+                          fontSize: "10.5px",
+                          padding: "3px 6px",
+                        }}
+                      >
+                        {unreadNotificationsCount > 99 ? "99+" : unreadNotificationsCount}
+                      </span>
+                    )}
+                  </Link>
+
+                  <div className="header-user-profile-wrap" ref={profileRef}>
                   <button
                     type="button"
                     className={`header-user-trigger ${isProfileOpen ? "active" : ""}`}
+                    style={{ padding: "4px 10px 4px 4px", gap: "6px" }}
                     onClick={() => setIsProfileOpen(!isProfileOpen)}
                     aria-expanded={isProfileOpen}
+                    title={userName}
                   >
                     <div className="user-avatar-wrap">
                       <img
@@ -302,7 +396,6 @@ const Header = () => {
                         }}
                       />
                     </div>
-                    <span className="user-display-name">{userName}</span>
                     <i className={`fa-solid fa-chevron-down user-chevron ${isProfileOpen ? "rotate" : ""}`} />
                   </button>
 
@@ -340,6 +433,7 @@ const Header = () => {
                       </div>
                     </div>
                   )}
+                </div>
                 </div>
               )}
             </div>
