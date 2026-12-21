@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Header from "../Header";
 import Footer from "../Footer";
@@ -21,10 +21,39 @@ const resolveActivityImage = (raw) => {
   return `${cleanBase}${cleanPath}`;
 };
 
+const getCategoryIconClass = (name = "") => {
+  const n = String(name).toLowerCase();
+  if (n.includes("snorkel") || n.includes("scuba") || n.includes("div")) return "fa-water";
+  if (n.includes("fish")) return "fa-fish";
+  if (n.includes("boat") || n.includes("cruise") || n.includes("glass")) return "fa-ship";
+  if (n.includes("jet") || n.includes("wake") || n.includes("wind") || n.includes("surf") || n.includes("kite") || n.includes("paddle") || n.includes("kayak")) return "fa-person-swimming";
+  if (n.includes("horse")) return "fa-horse";
+  if (n.includes("bonfire") || n.includes("bbq") || n.includes("fire")) return "fa-fire";
+  if (n.includes("dolphin") || n.includes("whale")) return "fa-water";
+  if (n.includes("cook") || n.includes("food") || n.includes("picnic")) return "fa-utensils";
+  if (n.includes("star")) return "fa-moon";
+  if (n.includes("photo")) return "fa-camera";
+  if (n.includes("cultural") || n.includes("boduberu") || n.includes("music")) return "fa-music";
+  if (n.includes("walk") || n.includes("tour") || n.includes("hopping")) return "fa-route";
+  if (n.includes("zip") || n.includes("para")) return "fa-wind";
+  if (n.includes("sandbank") || n.includes("beach") || n.includes("island")) return "fa-umbrella-beach";
+  return "fa-compass";
+};
+
 const Activities = () => {
   const { lang, t } = useLanguage();
   const { rateType } = useCurrency();
   const navigate = useNavigate();
+  const categoryTrackRef = useRef(null);
+  const [showAllCategories, setShowAllCategories] = useState(false);
+
+  const scrollCategories = (dir) => {
+    if (!categoryTrackRef.current) return;
+    categoryTrackRef.current.scrollBy({
+      left: dir === "left" ? -420 : 420,
+      behavior: "smooth",
+    });
+  };
 
   // Filter states
   const [searchInput, setSearchInput] = useState("");
@@ -338,31 +367,77 @@ const Activities = () => {
         style={{ backgroundColor: "#f8fafc", minHeight: "65vh" }}
       >
         <div className="container pt-3">
-          {/* Top Category Pills Bar (from /api/public/activity-categories) */}
-          <div className="bg-white rounded-4 border shadow-sm p-3 mb-4">
-            <div className="d-flex flex-wrap align-items-center gap-2">
+          {/* Explore Popular Categories Carousel (from /api/public/activity-categories) */}
+          <div className="act-cat-section">
+            <div className="act-cat-header">
+              <h3 className="act-cat-heading">
+                <strong>{lang === "cn" ? "探索" : "Explore"}</strong>{" "}
+                {lang === "cn" ? "热门活动分类" : "popular categories"}
+              </h3>
+
+              <div className="act-cat-controls">
+                {categoriesList.length > 5 && (
+                  <button
+                    type="button"
+                    className="act-cat-view-btn"
+                    onClick={() => setShowAllCategories((prev) => !prev)}
+                  >
+                    {showAllCategories
+                      ? lang === "cn"
+                        ? "收起"
+                        : "Show Less"
+                      : lang === "cn"
+                      ? "查看全部"
+                      : "View More"}
+                  </button>
+                )}
+                {!showAllCategories && (
+                  <>
+                    <button
+                      type="button"
+                      className="act-cat-arrow-btn"
+                      onClick={() => scrollCategories("left")}
+                      aria-label="Scroll categories left"
+                    >
+                      <i className="fa-solid fa-chevron-left" />
+                    </button>
+                    <button
+                      type="button"
+                      className="act-cat-arrow-btn"
+                      onClick={() => scrollCategories("right")}
+                      aria-label="Scroll categories right"
+                    >
+                      <i className="fa-solid fa-chevron-right" />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div
+              ref={categoryTrackRef}
+              className={showAllCategories ? "act-cat-grid" : "act-cat-track"}
+            >
+              {/* Default Active: All Activities */}
               <button
                 type="button"
-                className="btn rounded-pill px-4 py-2 fw-semibold"
-                style={{
-                  fontSize: "13.5px",
-                  backgroundColor: selectedCategory === "" ? "#F29E4C" : "#ffffff",
-                  color: selectedCategory === "" ? "#ffffff" : "#334155",
-                  border:
-                    selectedCategory === ""
-                      ? "1px solid #F29E4C"
-                      : "1px solid #e2e8f0",
-                  boxShadow:
-                    selectedCategory === ""
-                      ? "0 4px 12px rgba(242, 158, 76, 0.28)"
-                      : "none",
-                }}
+                className={`act-cat-card ${selectedCategory === "" ? "active" : ""}`}
                 onClick={() => {
                   setSelectedCategory("");
                   setPage(1);
                 }}
               >
-                {t("allActivities")}
+                <div className="act-cat-text">
+                  <span className="act-cat-name">{t("allActivities")}</span>
+                  <span className="act-cat-meta">
+                    {pagination.totalItems > 0 && selectedCategory === ""
+                      ? `(${pagination.totalItems})`
+                      : `${categoriesList.length} ${lang === "cn" ? "个分类" : "categories"}`}
+                  </span>
+                </div>
+                <span className="act-cat-icon-box">
+                  <i className="fa-solid fa-layer-group" />
+                </span>
               </button>
 
               {categoriesList.map((cat) => {
@@ -374,28 +449,25 @@ const Activities = () => {
                   <button
                     key={catId}
                     type="button"
-                    className="btn rounded-pill px-3 py-2 fw-medium"
-                    style={{
-                      fontSize: "13.5px",
-                      backgroundColor: isSelected ? "#F29E4C" : "#ffffff",
-                      color: isSelected ? "#ffffff" : "#334155",
-                      border: isSelected
-                        ? "1px solid #F29E4C"
-                        : "1px solid #e2e8f0",
-                      boxShadow: isSelected
-                        ? "0 4px 12px rgba(242, 158, 76, 0.28)"
-                        : "none",
-                      transition: "all 0.2s ease",
-                    }}
+                    className={`act-cat-card ${isSelected ? "active" : ""}`}
                     onClick={() => {
                       setSelectedCategory(isSelected ? "" : catId);
                       setPage(1);
                     }}
                   >
-                    {cat.name}
-                    {countBadge !== undefined && countBadge !== null
-                      ? ` (${countBadge})`
-                      : ""}
+                    <div className="act-cat-text">
+                      <span className="act-cat-name">{cat.name}</span>
+                      <span className="act-cat-meta">
+                        {countBadge !== undefined && countBadge !== null
+                          ? `(${countBadge})`
+                          : lang === "cn"
+                          ? "探索体验"
+                          : "Explore"}
+                      </span>
+                    </div>
+                    <span className="act-cat-icon-box">
+                      <i className={`fa-solid ${getCategoryIconClass(cat.name)}`} />
+                    </span>
                   </button>
                 );
               })}

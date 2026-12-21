@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import Header from "../Header";
@@ -61,12 +61,71 @@ const getSlotRemaining = (slotAvailability, slotLabel) => {
   return null;
 };
 
+const getAvailableDateOptions = (startIso, endIso, todayStr, maxDays = 90) => {
+  if (!startIso || !endIso) return [];
+  const startRaw = new Date(startIso);
+  const endRaw = new Date(endIso);
+  if (Number.isNaN(startRaw.getTime()) || Number.isNaN(endRaw.getTime())) return [];
+
+  // Compare by UTC calendar date (YYYY-MM-DD)
+  const startDate = new Date(
+    Date.UTC(startRaw.getUTCFullYear(), startRaw.getUTCMonth(), startRaw.getUTCDate())
+  );
+  const endDate = new Date(
+    Date.UTC(endRaw.getUTCFullYear(), endRaw.getUTCMonth(), endRaw.getUTCDate())
+  );
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const todayUtc = new Date(Date.UTC(ty, tm - 1, td));
+
+  const effectiveStart = startDate > todayUtc ? startDate : todayUtc;
+  if (effectiveStart > endDate) return [];
+
+  const result = [];
+  const cursor = new Date(effectiveStart);
+  let count = 0;
+  while (cursor <= endDate && count < maxDays) {
+    const y = cursor.getUTCFullYear();
+    const m = String(cursor.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(cursor.getUTCDate()).padStart(2, "0");
+    result.push({
+      value: `${y}-${m}-${d}`,
+      weekday: cursor.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
+      day: d,
+      month: cursor.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }),
+    });
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    count += 1;
+  }
+  return result;
+};
+
+const formatDateLabel = (isoStr) => {
+  if (!isoStr) return "";
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return "";
+  return dt.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+};
+
 const ActivityDetails = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { lang, t } = useLanguage();
   const { rateType } = useCurrency();
   const activityId = searchParams.get("id") || "";
+  const dateTrackRef = useRef(null);
+
+  const scrollDates = (dir) => {
+    if (!dateTrackRef.current) return;
+    dateTrackRef.current.scrollBy({
+      left: dir === "left" ? -240 : 240,
+      behavior: "smooth",
+    });
+  };
 
   const [activity, setActivity] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -843,23 +902,104 @@ const ActivityDetails = () => {
                   )}
 
                   <form onSubmit={handleBookNow}>
-                    {/* Date -> triggers API #58 for live slotAvailability */}
-                    <div className="mb-3">
-                      <label className="form-label fw-semibold small text-dark mb-1">
-                        {t("selectDateLabel")}
-                      </label>
-                      <input
-                        type="date"
-                        className="form-control"
-                        min={todayStr}
-                        value={bookingDate}
-                        onChange={(e) => {
-                          setBookingDate(e.target.value);
-                          setSelectedTimeSlot("");
-                        }}
-                        required
-                      />
-                    </div>
+                    {/* Date Picker from API startDate / endDate -> triggers API #58 for live slotAvailability */}
+                    {(() => {
+                      const rawStart = selectedPackage?.startDate || activity?.startDate;
+                      const rawEnd = selectedPackage?.endDate || activity?.endDate;
+                      const dateOptions = getAvailableDateOptions(rawStart, rawEnd, todayStr);
+                      const hasRange = Boolean(rawStart && rawEnd);
+
+                      return (
+                        <div className="mb-3">
+                          <div className="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2">
+                            <label className="form-label fw-semibold small text-dark mb-0">
+                              {t("selectDateLabel")}
+                            </label>
+                            {hasRange && (
+                              <span className="act-date-window-pill">
+                                <i className="fa-regular fa-calendar" />
+                                {formatDateLabel(rawStart)} – {formatDateLabel(rawEnd)}
+                              </span>
+                            )}
+                          </div>
+
+                          {hasRange ? (
+                            dateOptions.length === 0 ? (
+                              <div className="small text-muted p-2 px-3 bg-light rounded-3 border">
+                                {lang === "cn"
+                                  ? "当前日期范围内暂无可预订日期。"
+                                  : "No upcoming dates available in this window."}
+                              </div>
+                            ) : (
+                              <>
+                                <div className="act-date-strip-wrap">
+                                  <button
+                                    type="button"
+                                    className="act-date-strip-arrow"
+                                    onClick={() => scrollDates("left")}
+                                    aria-label="Scroll dates left"
+                                  >
+                                    <i className="fa-solid fa-chevron-left" />
+                                  </button>
+
+                                  <div className="act-date-strip-track" ref={dateTrackRef}>
+                                    {dateOptions.map((opt) => {
+                                      const isSelected = bookingDate === opt.value;
+                                      return (
+                                        <button
+                                          key={opt.value}
+                                          type="button"
+                                          className={`act-date-day-card ${
+                                            isSelected ? "active" : ""
+                                          }`}
+                                          onClick={() => {
+                                            setBookingDate(opt.value);
+                                            setSelectedTimeSlot("");
+                                          }}
+                                        >
+                                          <span className="day-name">{opt.weekday}</span>
+                                          <span className="day-num">{opt.day}</span>
+                                          <span className="day-month">{opt.month}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    className="act-date-strip-arrow"
+                                    onClick={() => scrollDates("right")}
+                                    aria-label="Scroll dates right"
+                                  >
+                                    <i className="fa-solid fa-chevron-right" />
+                                  </button>
+                                </div>
+                                {bookingDate && (
+                                  <small className="text-muted d-block mt-1">
+                                    {lang === "cn" ? "已选日期：" : "Selected: "}{" "}
+                                    <strong style={{ color: "#10312F" }}>
+                                      {formatDateLabel(`${bookingDate}T00:00:00.000Z`)}
+                                    </strong>
+                                  </small>
+                                )}
+                              </>
+                            )
+                          ) : (
+                            <input
+                              type="date"
+                              className="form-control"
+                              min={todayStr}
+                              value={bookingDate}
+                              onChange={(e) => {
+                                setBookingDate(e.target.value);
+                                setSelectedTimeSlot("");
+                              }}
+                              required
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Time Slots (from selectedPackage.timeSlots + slotAvailability) */}
                     <div className="mb-3">

@@ -93,6 +93,7 @@ export const TRANSLATIONS = {
       "Discover the finest tropical islands across the Maldives offering vibrant coral reefs, local culture, and comfortable guesthouses.",
     exploreRooms: "Explore Rooms",
     fromPrice: "From",
+    accommodationsLabel: "Accommodations",
 
     // Guesthouse List Page
     guesthouseList: "Guesthouse List",
@@ -302,6 +303,10 @@ export const TRANSLATIONS = {
     acceptTermsPrefix: "I accept the",
     andText: "and",
     createCustomerAccountBtn: "Create Customer Account",
+    createProviderAccountBtn: "Create Service Provider Account",
+    customerTab: "Customer",
+    serviceProviderTab: "Service Provider",
+    roleLabel: "Role",
     creatingAccountBtn: "Creating Account...",
     orSignUpWith: "OR SIGN UP WITH",
     alreadyHaveAccount: "Already have an account?",
@@ -483,6 +488,7 @@ export const TRANSLATIONS = {
       "发现拥有珊瑚礁奇景、当地文化与舒适民宿的马尔代夫热门度假海岛。",
     exploreRooms: "探索房源",
     fromPrice: "低至",
+    accommodationsLabel: "处住宿",
 
     // Guesthouse List Page
     guesthouseList: "民宿列表",
@@ -690,6 +696,10 @@ export const TRANSLATIONS = {
     acceptTermsPrefix: "我已阅读并同意",
     andText: "和",
     createCustomerAccountBtn: "创建客户账户",
+    createProviderAccountBtn: "创建服务商账户",
+    customerTab: "客户",
+    serviceProviderTab: "服务商",
+    roleLabel: "角色",
     creatingAccountBtn: "正在创建账户...",
     orSignUpWith: "或使用以下方式注册",
     alreadyHaveAccount: "已有账户？",

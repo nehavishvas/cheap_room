@@ -98,6 +98,7 @@ const Registration = () => {
   const [loading, setLoading] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
+  const [role, setRole] = useState("customer"); // "customer" | "guesthouse"
 
   // Close country dropdown on outside click
   useEffect(() => {
@@ -285,7 +286,7 @@ const Registration = () => {
       formPayload.append("email", email);
       formPayload.append("phone", phone);
       formPayload.append("password", password);
-      formPayload.append("role", "customer");
+      formPayload.append("role", role);
       formPayload.append("language", lang === "cn" ? "2" : "1");
       if (formData.countryId) {
         formPayload.append("countryId", formData.countryId);
@@ -324,7 +325,8 @@ const Registration = () => {
         localStorage.setItem("email", resUser.email || email);
         setCookie("email", resUser.email || email, 7);
         setCookie("phone", resUser.phone || phone, 7);
-        setCookie("role", "customer", 7);
+        const savedRole = resUser.role || role;
+        setCookie("role", savedRole, 7);
         if (profileImg) {
           localStorage.setItem("profileImage", profileImg);
           setCookie("profileImage", profileImg, 7);
@@ -338,7 +340,7 @@ const Registration = () => {
             name: resUser.name || name,
             email: resUser.email || email,
             phone: resUser.phone || phone,
-            role: "customer",
+            role: savedRole,
             address,
             country: resUser.country || null,
             countryCode: resUser.countryCode || "",
@@ -347,9 +349,26 @@ const Registration = () => {
           7
         );
 
-        // Notify Header and other components to update state & redirect back
-        window.dispatchEvent(new Event("authChange"));
-        navigate(redirectTarget || "/");
+        // If backend returned a token, log in immediately; otherwise show success and go to login
+        if (authToken) {
+          window.dispatchEvent(new Event("authChange"));
+          navigate(redirectTarget || "/");
+        } else {
+          Swal.fire({
+            icon: "success",
+            title: "Registration Successful",
+            text:
+              response.data?.message ||
+              "Your Service Provider account has been created successfully.",
+            confirmButtonColor: "#F29E4C",
+          }).then(() => {
+            navigate(
+              redirectTarget
+                ? `/login?redirect=${encodeURIComponent(redirectTarget)}`
+                : "/login"
+            );
+          });
+        }
       } else {
         throw new Error(response.data?.message || "Registration failed");
       }
@@ -466,6 +485,51 @@ const Registration = () => {
                     <p className="auth-form-subtitle">
                       {t("regSubtitle")}
                     </p>
+                  </div>
+
+                  {/* Role Tabs: Customer | Service Provider (guesthouse) */}
+                  <div
+                    className="d-flex gap-2 p-1 rounded-4 mb-4"
+                    style={{ backgroundColor: "#f1f5f9", border: "1px solid #e2e8f0" }}
+                    role="tablist"
+                    aria-label="Account Role"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={role === "customer"}
+                      className="btn flex-fill rounded-3 py-2 fw-semibold d-flex align-items-center justify-content-center gap-2"
+                      style={{
+                        backgroundColor: role === "customer" ? "#ffffff" : "transparent",
+                        color: role === "customer" ? "#F29E4C" : "#475569",
+                        border: "none",
+                        boxShadow:
+                          role === "customer" ? "0 2px 8px rgba(15, 23, 42, 0.08)" : "none",
+                        transition: "all 0.2s ease",
+                      }}
+                      onClick={() => setRole("customer")}
+                    >
+                      <i className="fa-solid fa-user" />
+                      <span>{t("customerTab", "Customer")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={role === "guesthouse"}
+                      className="btn flex-fill rounded-3 py-2 fw-semibold d-flex align-items-center justify-content-center gap-2"
+                      style={{
+                        backgroundColor: role === "guesthouse" ? "#ffffff" : "transparent",
+                        color: role === "guesthouse" ? "#F29E4C" : "#475569",
+                        border: "none",
+                        boxShadow:
+                          role === "guesthouse" ? "0 2px 8px rgba(15, 23, 42, 0.08)" : "none",
+                        transition: "all 0.2s ease",
+                      }}
+                      onClick={() => setRole("guesthouse")}
+                    >
+                      <i className="fa-solid fa-building" />
+                      <span>{t("serviceProviderTab", "Service Provider")}</span>
+                    </button>
                   </div>
 
                   <form onSubmit={handleSubmit}>
@@ -825,7 +889,11 @@ const Registration = () => {
                           ) : (
                             <>
                               <i className="fa-solid fa-user-plus" />
-                              <span>{t("createCustomerAccountBtn")}</span>
+                              <span>
+                                {role === "guesthouse"
+                                  ? t("createProviderAccountBtn", "Create Service Provider Account")
+                                  : t("createCustomerAccountBtn", "Create Customer Account")}
+                              </span>
                             </>
                           )}
                         </button>

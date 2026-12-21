@@ -30,6 +30,7 @@ const Login = () => {
 
   const [identifier, setIdentifier] = useState(""); // can be email or phone
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState("customer"); // "customer" | "guesthouse"
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -43,12 +44,12 @@ const Login = () => {
     try {
       setLoading(true);
 
-      // Detect if it's email or phone and send language: 1 (English) or 2 (Chinese) & role: "customer"
+      // Detect if it's email or phone and send language: 1 (English) or 2 (Chinese) & selected role
       const isEmail = identifier.includes("@");
       const langCode = lang === "cn" ? 2 : 1;
       const loginData = isEmail
-        ? { email: identifier, password, language: langCode, role: "customer" }
-        : { phone: identifier, password, language: langCode, role: "customer" };
+        ? { email: identifier, password, language: langCode, role }
+        : { phone: identifier, password, language: langCode, role };
 
       const { data } = await axios.post(URL, loginData);
 
@@ -109,6 +110,7 @@ const Login = () => {
         setCookie("profileImage", userImage, 7);
       }
       saveUserCurrencyInfo({ ...(user || {}), ...(profileData || {}) });
+      setCookie("role", user?.role || role, 7);
       sessionStorage.setItem("profilePhotoChecked", "1");
       window.dispatchEvent(new Event("authChange"));
 
@@ -255,6 +257,26 @@ const Login = () => {
                   </div>
 
                   <form onSubmit={handleLogin}>
+                    {/* Role Dropdown */}
+                    <div className="auth-field-group">
+                      <label className="auth-field-label" htmlFor="loginRole">
+                        {t("roleLabel", "Role")}
+                      </label>
+                      <div className="auth-input-wrapper">
+                        <i className="fa-solid fa-user-tag input-leading-icon" />
+                        <select
+                          id="loginRole"
+                          value={role}
+                          onChange={(e) => setRole(e.target.value)}
+                          className="auth-input-control"
+                          required
+                        >
+                          <option value="customer">{t("customerTab", "Customer")}</option>
+                          <option value="guesthouse">{t("serviceProviderTab", "Service Provider")}</option>
+                        </select>
+                      </div>
+                    </div>
+
                     {/* Identifier Input */}
                     <div className="auth-field-group">
                       <label className="auth-field-label" htmlFor="identifier">

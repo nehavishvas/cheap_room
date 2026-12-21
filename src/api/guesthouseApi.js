@@ -218,3 +218,21 @@ export const getRecommendedGuestHouses = async (params = {}) => {
 
   return response.data;
 };
+
+/**
+ * Fetch public top destinations (active atolls sorted by accommodation count)
+ */
+export const getTopDestinations = async (params = {}) => {
+  const lang = params.lang || "en";
+  const limit = params.limit || 10;
+
+  return cachedGet(`top-destinations:${lang}:${limit}`, async () => {
+    const response = await axios.get(
+      `${API_BASE_URL}/api/public/top-destinations`,
+      {
+        params: { lang, limit },
+      }
+    );
+    return response.data;
+  });
+};

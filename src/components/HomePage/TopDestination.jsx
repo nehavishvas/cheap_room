@@ -1,57 +1,21 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import Slider from "react-slick";
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
+import { useCurrency } from '../../context/CurrencyContext';
+import { API_BASE_URL, getTopDestinations } from '../../api/guesthouseApi';
 
 import "slick-carousel/slick/slick.css";
 
-const DESTINATIONS = [
-  {
-    id: 1,
-    name: 'Kaafu Atoll (Malé & Maafushi)',
-    count: '125+ Accommodations',
-    startingPrice: '$45',
-    tag: 'Most Popular',
-    highlights: ['Bikini Beach', 'Water Sports', 'Sandbanks'],
-    img: 'assets/images/top-destination-img/destination1.jpg'
-  },
-  {
-    id: 2,
-    name: 'Alif Alif Atoll (Thoddoo & Ukulhas)',
-    count: '85+ Accommodations',
-    startingPrice: '$60',
-    tag: 'Beach & Farms',
-    highlights: ['Fruit Island', 'Manta Snorkeling', 'Coral Reefs'],
-    img: 'assets/images/top-destination-img/destination2.jpg'
-  },
-  {
-    id: 3,
-    name: 'Alif Dhaal Atoll (South Ari)',
-    count: '95+ Accommodations',
-    startingPrice: '$75',
-    tag: 'Whale Shark Spot',
-    highlights: ['Dhigurah Sandspit', 'Scuba Diving', 'Turtle Reefs'],
-    img: 'assets/images/top-destination-img/destination3.jpg'
-  },
-  {
-    id: 4,
-    name: 'Baa Atoll (UNESCO Biosphere)',
-    count: '60+ Accommodations',
-    startingPrice: '$85',
-    tag: 'UNESCO Reserve',
-    highlights: ['Hanifaru Bay', 'Manta Rays', 'Luxury Stays'],
-    img: 'assets/images/top-destination-img/destination4.jpg'
-  },
-  {
-    id: 5,
-    name: 'Addu Atoll (Southern Maldives)',
-    count: '50+ Accommodations',
-    startingPrice: '$50',
-    tag: 'Nature & Heritage',
-    highlights: ['Linked Islands', 'Nature Park', 'Historic Sites'],
-    img: 'assets/images/top-destination-img/destination5.jpg'
-  }
-];
+const FALLBACK_DEST_IMAGE = 'assets/images/top-destination-img/destination1.jpg';
+
+const resolveDestinationImage = (imgPath) => {
+  if (!imgPath || typeof imgPath !== 'string') return FALLBACK_DEST_IMAGE;
+  if (/^https?:\/\//i.test(imgPath)) return imgPath;
+  const cleanBase = API_BASE_URL.replace(/\/+$/, '');
+  const cleanPath = imgPath.replace(/^\/+/, '');
+  return `${cleanBase}/${cleanPath}`;
+};
 
 const SlickArrowLeft = (props) => {
   const buttonProps = { ...props };
@@ -85,79 +49,132 @@ const SlickArrowRight = (props) => {
   );
 };
 
-const DestinationCard = ({ destination, t }) => (
-  <div className="dest-slide-item">
-    <div className="modern-dest-card shadow-sm">
-      <div className="dest-img-wrap">
-        <img src={destination.img} alt={destination.name} className="dest-img" />
-        <div className="dest-img-overlay" />
+const DestinationCard = ({ destination, t, currencySymbol }) => {
+  const destId = destination.id || destination._id;
+  const imgSrc = resolveDestinationImage(destination.atollImage);
+  const countNum = Number(destination.accommodationsCount ?? 0);
+  const priceVal = Number(destination.startingPrice ?? 0);
+  const islands = Array.isArray(destination.islands) ? destination.islands.slice(0, 3) : [];
+  const targetUrl = destId ? `/room-list?atollId=${destId}` : '/room-list';
 
-        {/* Floating Tag */}
-        <span className="dest-badge">{destination.tag}</span>
+  return (
+    <div className="dest-slide-item">
+      <div className="modern-dest-card shadow-sm">
+        <div className="dest-img-wrap">
+          <img
+            src={imgSrc}
+            alt={destination.name || "Destination"}
+            className="dest-img"
+            onError={(e) => {
+              e.target.onerror = null;
+              e.target.src = FALLBACK_DEST_IMAGE;
+            }}
+          />
+          <div className="dest-img-overlay" />
 
-        {/* Starting Price */}
-        <div className="dest-price-chip">
-          <small>{t("fromPrice")}</small>
-          <strong>{destination.startingPrice}</strong>
-          <small>{t("perNight")}</small>
+          {/* Starting Price */}
+          {priceVal > 0 && (
+            <div className="dest-price-chip">
+              <small>{t("fromPrice", "From")}</small>
+              <strong>{currencySymbol}{priceVal.toLocaleString()}</strong>
+              <small>{t("perNight", "/ night")}</small>
+            </div>
+          )}
         </div>
-      </div>
 
-      <div className="dest-card-body">
-        <div className="dest-meta-count">
-          <i className="fa-solid fa-hotel" /> {destination.count}
-        </div>
+        <div className="dest-card-body">
+          <div className="dest-meta-count">
+            <i className="fa-solid fa-hotel" /> {countNum} {t("accommodationsLabel", "Accommodations")}
+          </div>
 
-        <h4 className="dest-name">{destination.name}</h4>
+          <h4 className="dest-name">{destination.name}</h4>
 
-        <div className="dest-highlights-row">
-          {destination.highlights.map((h, i) => (
-            <span key={i} className="highlight-tag">
-              • {h}
-            </span>
-          ))}
-        </div>
+          {islands.length > 0 && (
+            <div className="dest-highlights-row">
+              {islands.map((islandName, i) => (
+                <span key={i} className="highlight-tag">
+                  • {islandName}
+                </span>
+              ))}
+            </div>
+          )}
 
-        <div className="dest-card-footer">
-          <Link to="/room-list" className="btn-dest-explore">
-            <span>{t("exploreRooms")}</span>
-            <i className="fa-solid fa-arrow-right" />
-          </Link>
+          <div className="dest-card-footer">
+            <Link to={targetUrl} className="btn-dest-explore">
+              <span>{t("exploreRooms", "Explore Rooms")}</span>
+              <i className="fa-solid fa-arrow-right" />
+            </Link>
+          </div>
         </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const TopDestinations = () => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const { currencySymbol } = useCurrency();
+  const [destinations, setDestinations] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+
+    getTopDestinations({ lang, limit: 10 })
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.success && Array.isArray(res.data)) {
+          setDestinations(res.data);
+        } else {
+          setDestinations([]);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to fetch top destinations:", err);
+        if (!cancelled) setDestinations([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [lang]);
+
+  const count = destinations.length;
   const settings = {
-    dots: true,
-    infinite: true,
+    dots: count > 1,
+    infinite: count > 4,
     speed: 600,
-    slidesToShow: 4,
+    slidesToShow: Math.min(4, Math.max(1, count)),
     slidesToScroll: 1,
-    autoplay: true,
+    autoplay: count > 4,
     autoplaySpeed: 4000,
     pauseOnHover: true,
-    arrows: true,
+    arrows: count > 1,
     prevArrow: <SlickArrowLeft />,
     nextArrow: <SlickArrowRight />,
     responsive: [
       {
         breakpoint: 1200,
-        settings: { slidesToShow: 3 }
+        settings: { slidesToShow: Math.min(3, Math.max(1, count)), infinite: count > 3 }
       },
       {
         breakpoint: 991,
-        settings: { slidesToShow: 2 }
+        settings: { slidesToShow: Math.min(2, Math.max(1, count)), infinite: count > 2 }
       },
       {
         breakpoint: 576,
-        settings: { slidesToShow: 1, arrows: false }
+        settings: { slidesToShow: 1, arrows: false, infinite: count > 1 }
       }
     ]
   };
+
+  if (!loading && count === 0) {
+    return null;
+  }
 
   return (
     <section className="home-destinations-section">
@@ -177,11 +194,24 @@ const TopDestinations = () => {
 
         {/* Destinations Carousel */}
         <div className="dest-slider-container">
-          <Slider {...settings}>
-            {DESTINATIONS.map((destination) => (
-              <DestinationCard key={destination.id} destination={destination} t={t} />
-            ))}
-          </Slider>
+          {loading ? (
+            <div className="text-center py-5">
+              <div className="spinner-border" style={{ color: "#F29E4C" }} role="status">
+                <span className="visually-hidden">Loading...</span>
+              </div>
+            </div>
+          ) : (
+            <Slider {...settings}>
+              {destinations.map((destination) => (
+                <DestinationCard
+                  key={destination.id || destination._id}
+                  destination={destination}
+                  t={t}
+                  currencySymbol={currencySymbol}
+                />
+              ))}
+            </Slider>
+          )}
         </div>
 
         {/* Bottom Destination CTA */}
