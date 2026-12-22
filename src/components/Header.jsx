@@ -201,11 +201,11 @@ const Header = () => {
 
   const getPropertyTypeOrder = (pt) => {
     const key = `${pt?.name_en || ""} ${pt?.name || ""} ${pt?.slug || ""}`.toLowerCase();
-    if (key.includes("island")) return 0;
-    if (key.includes("apartment")) return 1;
-    if (key.includes("safari")) return 2;
-    if (key.includes("resort") && !key.includes("resortss")) return 3;
-    if (key.includes("guest")) return 4;
+    if (key.includes("guest")) return 0;
+    if (key.includes("island")) return 1;
+    if (key.includes("apartment")) return 2;
+    if (key.includes("safari")) return 3;
+    if (key.includes("resort") && !key.includes("resortss")) return 4;
     return 5;
   };
 
@@ -215,7 +215,7 @@ const Header = () => {
 
   const navLinks = [
     { path: "/", label: t("navHome") },
-    { path: "/room-list", label: t("navGuesthouse"), isAllStays: true },
+    // { path: "/room-list", label: t("navGuesthouse"), isAllStays: true },
     ...sortedPropertyTypes.map((pt) => {
       const ptId = pt.id || pt._id;
       return {

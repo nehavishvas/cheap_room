@@ -35,7 +35,7 @@ const RoomList = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const { lang, t } = useLanguage();
-    const { currencySymbol } = useCurrency();
+    const { currencySymbol, isLocal } = useCurrency();
     const [searchSummary, setSearchSummary] = useState(null);
     const [totalItems, setTotalItems] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
@@ -1639,8 +1639,14 @@ const RoomList = () => {
                                         const visibleFacilities = combinedFacilities.slice(0, 4);
                                         const extraFacilitiesCount =
                                             combinedFacilities.length - visibleFacilities.length;
-                                        const displayPrice =
-                                            item.startingPrice ?? item.pricePerNight ?? item.price ?? 0;
+                                        const displayPrice = isLocal
+                                            ? item.startingPrice ?? item.pricePerNight ?? item.price ?? 0
+                                            : item.touristPrice ??
+                                              item.highlightedRoom?.touristPricePerNight ??
+                                              item.startingPrice ??
+                                              item.pricePerNight ??
+                                              item.price ??
+                                              0;
                                         const reviewsCount = item.totalReviews ?? item.reviews ?? 0;
                                         const ratingScore = Number(item.rating ?? item.ratings) || 0;
                                         const starRatingValue = ratingScore || Number(item.stars) || 0;
@@ -1820,19 +1826,25 @@ const RoomList = () => {
                                                             {item.cleaningFee !== undefined &&
                                                                 `Cleaning ${currencySymbol}${Number(item.cleaningFee).toLocaleString()}`}
                                                         </div>
-                                                        {item.highlightedRoom?.pricePerNight &&
-                                                            item.highlightedRoom.pricePerNight !== displayPrice && (
-                                                                <div className="price-taxes-note mt-1">
-                                                                    {item.highlightedRoom.roomType || "Featured"}: {currencySymbol}
-                                                                    {Number(
-                                                                        item.highlightedRoom.pricePerNight
-                                                                    ).toLocaleString()}
-                                                                    /night
-                                                                </div>
-                                                            )}
+                                                        {(() => {
+                                                            const featuredPrice = isLocal
+                                                                ? item.highlightedRoom?.pricePerNight
+                                                                : item.highlightedRoom?.touristPricePerNight ??
+                                                                  item.highlightedRoom?.pricePerNight;
+                                                            return (
+                                                                featuredPrice &&
+                                                                featuredPrice !== displayPrice && (
+                                                                    <div className="price-taxes-note mt-1">
+                                                                        {item.highlightedRoom.roomType || "Featured"}: {currencySymbol}
+                                                                        {Number(featuredPrice).toLocaleString()}
+                                                                        /night
+                                                                    </div>
+                                                                )
+                                                            );
+                                                        })()}
                                                         {item.totalStayPrice !== undefined && item.nights > 1 && (
                                                             <div className="price-taxes-note mt-1 fw-semibold">
-                                                                {item.nights} nights total: $
+                                                                {item.nights} nights total: {currencySymbol}
                                                                 {Number(item.totalStayPrice).toLocaleString()}
                                                             </div>
                                                         )}

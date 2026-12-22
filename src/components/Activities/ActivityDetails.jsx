@@ -378,11 +378,17 @@ const ActivityDetails = () => {
         setPromoCodeInput(trimmed);
         setAppliedPromoCode(trimmed);
       } else {
+        setAppliedPromoCode("");
         setPromoFeedback(res?.message || "Invalid promo code.");
       }
     } catch (err) {
+      setAppliedPromoCode("");
+      const status = err.response?.status;
       setPromoFeedback(
-        err.response?.data?.message || err.message || "Invalid promo code."
+        err.response?.data?.message ||
+          (status === 403
+            ? "This promo code is not assigned to your account."
+            : err.message || "Invalid promo code.")
       );
     } finally {
       setPromoApplying(false);
@@ -1188,55 +1194,80 @@ const ActivityDetails = () => {
                       </div>
                       {availablePromos.length > 0 && !appliedPromoCode && (
                         <div className="d-flex flex-wrap gap-1 mt-2">
-                          {availablePromos.slice(0, 4).map((p) => (
-                            <div
-                              key={p.id || p._id || p.code}
-                              className="d-inline-flex align-items-center rounded-pill overflow-hidden"
-                              style={{
-                                backgroundColor: "#fff7ed",
-                                border: "1px dashed #F29E4C",
-                              }}
-                            >
-                              <button
-                                type="button"
-                                className="btn btn-sm px-2 py-0 border-0"
+                          {availablePromos.slice(0, 4).map((p) => {
+                            const isAlreadyUsed = Boolean(
+                              p.alreadyUsedByUser ?? p.alreadyUsed
+                            );
+                            const isExhausted =
+                              p.remainingUsage === 0 ||
+                              (Number(p.maxUsage) > 0 &&
+                                Number(p.usedCount) >= Number(p.maxUsage));
+                            const isDisabled = isAlreadyUsed || isExhausted;
+                            return (
+                              <div
+                                key={p.id || p._id || p.code}
+                                className="d-inline-flex align-items-center rounded-pill overflow-hidden"
                                 style={{
-                                  fontSize: "11px",
-                                  color: "#ea580c",
-                                  backgroundColor: "transparent",
-                                }}
-                                onClick={() => {
-                                  setPromoCodeInput(p.code);
-                                  handleApplyPromoCode(p.code);
+                                  backgroundColor: isDisabled ? "#f1f5f9" : "#fff7ed",
+                                  border: `1px dashed ${isDisabled ? "#94a3b8" : "#F29E4C"}`,
+                                  opacity: isDisabled ? 0.78 : 1,
                                 }}
                               >
-                                <i className="fa-solid fa-tag me-1" />
-                                {p.code}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm px-1 pe-2 py-0 border-0"
-                                style={{
-                                  fontSize: "11px",
-                                  color: "#9a3412",
-                                  backgroundColor: "transparent",
-                                }}
-                                title="View promo details"
-                                onClick={() => {
-                                  const token = getAuthToken();
-                                  if (token) {
-                                    showCustomerPromoDetails(
-                                      p.code,
-                                      token,
-                                      rateType === "local" ? "MVR " : "$"
-                                    );
+                                <button
+                                  type="button"
+                                  disabled={isDisabled}
+                                  className="btn btn-sm px-2 py-0 border-0"
+                                  style={{
+                                    fontSize: "11px",
+                                    color: isDisabled ? "#64748b" : "#ea580c",
+                                    backgroundColor: "transparent",
+                                    cursor: isDisabled ? "not-allowed" : "pointer",
+                                  }}
+                                  title={
+                                    isAlreadyUsed
+                                      ? "Already used by you"
+                                      : isExhausted
+                                      ? "Usage limit reached"
+                                      : "Click to apply promo code"
                                   }
-                                }}
-                              >
-                                <i className="fa-solid fa-circle-info" />
-                              </button>
-                            </div>
-                          ))}
+                                  onClick={() => {
+                                    setPromoCodeInput(p.code);
+                                    handleApplyPromoCode(p.code);
+                                  }}
+                                >
+                                  <i className="fa-solid fa-tag me-1" />
+                                  {p.code}
+                                  {isAlreadyUsed
+                                    ? " (Used)"
+                                    : isExhausted
+                                    ? " (Full)"
+                                    : ""}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm px-1 pe-2 py-0 border-0"
+                                  style={{
+                                    fontSize: "11px",
+                                    color: isDisabled ? "#64748b" : "#9a3412",
+                                    backgroundColor: "transparent",
+                                  }}
+                                  title="View promo details"
+                                  onClick={() => {
+                                    const token = getAuthToken();
+                                    if (token) {
+                                      showCustomerPromoDetails(
+                                        p.code,
+                                        token,
+                                        rateType === "local" ? "MVR " : "$"
+                                      );
+                                    }
+                                  }}
+                                >
+                                  <i className="fa-solid fa-circle-info" />
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                       {appliedPromoCode && !promoFeedback && (

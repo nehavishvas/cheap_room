@@ -49,11 +49,15 @@ const SlickArrowRight = (props) => {
   );
 };
 
-const DestinationCard = ({ destination, t, currencySymbol }) => {
+const DestinationCard = ({ destination, t, currencySymbol, isLocal }) => {
   const destId = destination.id || destination._id;
   const imgSrc = resolveDestinationImage(destination.atollImage);
   const countNum = Number(destination.accommodationsCount ?? 0);
-  const priceVal = Number(destination.startingPrice ?? 0);
+  const priceVal = Number(
+    isLocal
+      ? destination.startingPrice ?? 0
+      : destination.touristPrice ?? destination.startingPrice ?? 0
+  );
   const islands = Array.isArray(destination.islands) ? destination.islands.slice(0, 3) : [];
   const targetUrl = destId ? `/room-list?atollId=${destId}` : '/room-list';
 
@@ -89,15 +93,13 @@ const DestinationCard = ({ destination, t, currencySymbol }) => {
 
           <h4 className="dest-name">{destination.name}</h4>
 
-          {islands.length > 0 && (
-            <div className="dest-highlights-row">
-              {islands.map((islandName, i) => (
-                <span key={i} className="highlight-tag">
-                  • {islandName}
-                </span>
-              ))}
-            </div>
-          )}
+          <div className="dest-highlights-row">
+            {islands.map((islandName, i) => (
+              <span key={i} className="highlight-tag" title={islandName}>
+                • {islandName}
+              </span>
+            ))}
+          </div>
 
           <div className="dest-card-footer">
             <Link to={targetUrl} className="btn-dest-explore">
@@ -113,7 +115,7 @@ const DestinationCard = ({ destination, t, currencySymbol }) => {
 
 const TopDestinations = () => {
   const { t, lang } = useLanguage();
-  const { currencySymbol } = useCurrency();
+  const { currencySymbol, isLocal } = useCurrency();
   const [destinations, setDestinations] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -208,6 +210,7 @@ const TopDestinations = () => {
                   destination={destination}
                   t={t}
                   currencySymbol={currencySymbol}
+                  isLocal={isLocal}
                 />
               ))}
             </Slider>

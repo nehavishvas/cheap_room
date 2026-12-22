@@ -96,6 +96,16 @@ export const showCustomerPromoDetails = async (
           })
         : "-";
 
+    const usedFlag =
+      d.alreadyUsedByUser !== undefined
+        ? Boolean(d.alreadyUsedByUser)
+        : d.alreadyUsed !== undefined
+        ? Boolean(d.alreadyUsed)
+        : undefined;
+    const isExhausted =
+      d.remainingUsage === 0 ||
+      (Number(d.maxUsage) > 0 && Number(d.usedCount) >= Number(d.maxUsage));
+
     Swal.fire({
       title: `Promo: ${d.code || promoCode}`,
       html: `
@@ -109,8 +119,16 @@ export const showCustomerPromoDetails = async (
               : ""
           }
           ${
-            d.alreadyUsed !== undefined
-              ? `<div><strong>Status:</strong> ${d.alreadyUsed ? "Already used by you" : "Available to use"}</div>`
+            usedFlag !== undefined
+              ? `<div><strong>Your Status:</strong> <span style="color:${
+                  usedFlag ? "#dc2626" : isExhausted ? "#d97706" : "#16a34a"
+                };font-weight:600;">${
+                  usedFlag
+                    ? "Already used by you"
+                    : isExhausted
+                    ? "Usage limit reached"
+                    : "Available to use"
+                }</span></div>`
               : ""
           }
         </div>
@@ -120,13 +138,15 @@ export const showCustomerPromoDetails = async (
       confirmButtonColor: "#F29E4C",
     });
   } catch (err) {
+    const status = err.response?.status;
     Swal.fire({
-      icon: "error",
-      title: promoCode,
+      icon: status === 403 ? "warning" : "error",
+      title: status === 403 ? "Promo Not Eligible" : promoCode,
       text:
         err.response?.data?.message ||
-        err.message ||
-        "Unable to fetch promo details.",
+        (status === 403
+          ? "This promo code is not assigned to your account."
+          : err.message || "Unable to fetch promo details."),
       confirmButtonColor: "#F29E4C",
     });
   }

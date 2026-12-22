@@ -123,7 +123,7 @@ const GuesthouseDetails = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const { lang, t } = useLanguage();
-  const { currencySymbol } = useCurrency();
+  const { currencySymbol, isLocal } = useCurrency();
 
   const [activeTab, setActiveTab] = useState("Rooms");
   const [galleryMode, setGalleryMode] = useState("mosaic");
@@ -424,10 +424,17 @@ const GuesthouseDetails = () => {
         }
       } catch (err) {
         if (isCancelled) return;
+        const errMsg = err.response?.data?.message || err.message || "";
         setBookingSummary(null);
-        setSummaryError(err.response?.data?.message || err.message || "");
+        setSummaryError(errMsg);
         if (appliedPromoCode) {
           setAppliedPromoCode("");
+          setPromoError(
+            errMsg ||
+              (err.response?.status === 403
+                ? "You are not eligible for this promo code."
+                : "This promo code could not be applied.")
+          );
         }
       } finally {
         if (!isCancelled) {
@@ -487,6 +494,11 @@ const GuesthouseDetails = () => {
           roomCategory: { id: catId, name: catName },
           description: r.room_description ?? r.description ?? "",
           pricePerNight: r.price_per_night ?? r.pricePerNight ?? 0,
+          priceWeekly: r.price_weekly ?? r.priceWeekly,
+          priceMonthly: r.price_monthly ?? r.priceMonthly,
+          touristPricePerNight: r.tourist_price_per_night ?? r.touristPricePerNight,
+          touristPriceWeekly: r.tourist_price_weekly ?? r.touristPriceWeekly,
+          touristPriceMonthly: r.tourist_price_monthly ?? r.touristPriceMonthly,
           capacity: r.capacity,
           num_of_adults: r.num_of_adults,
           num_of_child: r.num_of_child,
@@ -738,10 +750,27 @@ const GuesthouseDetails = () => {
     : [];
 
   const nights = calculateNights();
+  const getRoomNightlyPrice = (room) =>
+    isLocal
+      ? Number(room?.pricePerNight ?? 0)
+      : Number(room?.touristPricePerNight ?? room?.pricePerNight ?? 0);
+  const getRoomWeeklyPrice = (room) =>
+    isLocal
+      ? room?.priceWeekly
+      : room?.touristPriceWeekly ?? room?.priceWeekly;
+  const getRoomMonthlyPrice = (room) =>
+    isLocal
+      ? room?.priceMonthly
+      : room?.touristPriceMonthly ?? room?.priceMonthly;
+
+  const guesthouseDisplayPrice = isLocal
+    ? Number(guesthouse.startingPrice ?? guesthouse.price ?? 0)
+    : Number(guesthouse.touristPrice ?? guesthouse.startingPrice ?? guesthouse.price ?? 0);
+
   const startingNightlyRate =
     roomsList.length > 0
-      ? Number(roomsList[0].pricePerNight || guesthouse.price || 0)
-      : Number(guesthouse.price || 0);
+      ? getRoomNightlyPrice(roomsList[0]) || guesthouseDisplayPrice
+      : guesthouseDisplayPrice;
 
   // Extract main booking summary values from API #18 response
   const summaryNights = Number(
@@ -839,11 +868,17 @@ const GuesthouseDetails = () => {
         setAppliedPromoCode(cleanCode);
         setSummaryError("");
       } else {
+        setAppliedPromoCode("");
         setPromoError(res?.message || "Invalid promo code.");
       }
     } catch (err) {
+      setAppliedPromoCode("");
+      const status = err.response?.status;
       setPromoError(
-        err.response?.data?.message || err.message || "Invalid promo code."
+        err.response?.data?.message ||
+          (status === 403
+            ? "This promo code is not assigned to your account."
+            : err.message || "Invalid promo code.")
       );
     } finally {
       setPromoApplying(false);
@@ -1540,18 +1575,18 @@ const GuesthouseDetails = () => {
                                 <div className="room-card-footer">
                                   <div className="room-pricing-box">
                                     <h5>
-                                      {currencySymbol}{Number(room.pricePerNight || 0).toLocaleString()}{" "}
+                                      {currencySymbol}{getRoomNightlyPrice(room).toLocaleString()}{" "}
                                       <span>{t("perNight")}</span>
                                     </h5>
                                     <div className="room-rates-pills">
-                                      {room.priceWeekly !== undefined && (
+                                      {getRoomWeeklyPrice(room) !== undefined && (
                                         <span className="room-rate-chip">
-                                          {t("weekly")}: {currencySymbol}{Number(room.priceWeekly).toLocaleString()}
+                                          {t("weekly")}: {currencySymbol}{Number(getRoomWeeklyPrice(room)).toLocaleString()}
                                         </span>
                                       )}
-                                      {room.priceMonthly !== undefined && (
+                                      {getRoomMonthlyPrice(room) !== undefined && (
                                         <span className="room-rate-chip">
-                                          {t("monthly")}: {currencySymbol}{Number(room.priceMonthly).toLocaleString()}
+                                          {t("monthly")}: {currencySymbol}{Number(getRoomMonthlyPrice(room)).toLocaleString()}
                                         </span>
                                       )}
                                     </div>
@@ -2026,57 +2061,82 @@ const GuesthouseDetails = () => {
                         </div>
                         {availablePromos.length > 0 && !appliedPromoCode && (
                           <div className="d-flex flex-wrap gap-1 mt-2">
-                            {availablePromos.slice(0, 4).map((p) => (
-                              <div
-                                key={p.id || p._id || p.code}
-                                className="d-inline-flex align-items-center rounded-pill overflow-hidden"
-                                style={{
-                                  backgroundColor: "#fff7ed",
-                                  border: "1px dashed #F29E4C",
-                                }}
-                              >
-                                <button
-                                  type="button"
-                                  className="btn btn-sm px-2 py-0 border-0"
+                            {availablePromos.slice(0, 4).map((p) => {
+                              const isAlreadyUsed = Boolean(
+                                p.alreadyUsedByUser ?? p.alreadyUsed
+                              );
+                              const isExhausted =
+                                p.remainingUsage === 0 ||
+                                (Number(p.maxUsage) > 0 &&
+                                  Number(p.usedCount) >= Number(p.maxUsage));
+                              const isDisabled = isAlreadyUsed || isExhausted;
+                              return (
+                                <div
+                                  key={p.id || p._id || p.code}
+                                  className="d-inline-flex align-items-center rounded-pill overflow-hidden"
                                   style={{
-                                    fontSize: "11px",
-                                    color: "#ea580c",
-                                    backgroundColor: "transparent",
-                                  }}
-                                  onClick={() => {
-                                    setPromoCodeInput(p.code);
-                                    if (selectedRoomIds.length > 0 && !availableRoomsError) {
-                                      handleApplyPromo(p.code);
-                                    }
+                                    backgroundColor: isDisabled ? "#f1f5f9" : "#fff7ed",
+                                    border: `1px dashed ${isDisabled ? "#94a3b8" : "#F29E4C"}`,
+                                    opacity: isDisabled ? 0.78 : 1,
                                   }}
                                 >
-                                  <i className="fa-solid fa-tag me-1" />
-                                  {p.code}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-sm px-1 pe-2 py-0 border-0"
-                                  style={{
-                                    fontSize: "11px",
-                                    color: "#9a3412",
-                                    backgroundColor: "transparent",
-                                  }}
-                                  title="View promo details"
-                                  onClick={() => {
-                                    const token = getAuthToken();
-                                    if (token) {
-                                      showCustomerPromoDetails(
-                                        p.code,
-                                        token,
-                                        currencySymbol
-                                      );
+                                  <button
+                                    type="button"
+                                    disabled={isDisabled}
+                                    className="btn btn-sm px-2 py-0 border-0"
+                                    style={{
+                                      fontSize: "11px",
+                                      color: isDisabled ? "#64748b" : "#ea580c",
+                                      backgroundColor: "transparent",
+                                      cursor: isDisabled ? "not-allowed" : "pointer",
+                                    }}
+                                    title={
+                                      isAlreadyUsed
+                                        ? "Already used by you"
+                                        : isExhausted
+                                        ? "Usage limit reached"
+                                        : "Click to apply promo code"
                                     }
-                                  }}
-                                >
-                                  <i className="fa-solid fa-circle-info" />
-                                </button>
-                              </div>
-                            ))}
+                                    onClick={() => {
+                                      setPromoCodeInput(p.code);
+                                      if (selectedRoomIds.length > 0 && !availableRoomsError) {
+                                        handleApplyPromo(p.code);
+                                      }
+                                    }}
+                                  >
+                                    <i className="fa-solid fa-tag me-1" />
+                                    {p.code}
+                                    {isAlreadyUsed
+                                      ? " (Used)"
+                                      : isExhausted
+                                      ? " (Full)"
+                                      : ""}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm px-1 pe-2 py-0 border-0"
+                                    style={{
+                                      fontSize: "11px",
+                                      color: isDisabled ? "#64748b" : "#9a3412",
+                                      backgroundColor: "transparent",
+                                    }}
+                                    title="View promo details"
+                                    onClick={() => {
+                                      const token = getAuthToken();
+                                      if (token) {
+                                        showCustomerPromoDetails(
+                                          p.code,
+                                          token,
+                                          currencySymbol
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    <i className="fa-solid fa-circle-info" />
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                         {appliedPromoCode && !summaryError && !promoError && (

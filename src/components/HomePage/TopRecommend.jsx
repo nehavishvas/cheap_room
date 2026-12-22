@@ -15,14 +15,20 @@ const getAuthToken = () => {
   return token && token !== "undefined" && token !== "null" ? token : null;
 };
 
-const RoomCard = ({ item, t, currencySymbol, isLiked, onToggleFavorite, favLoading }) => {
+const RoomCard = ({ item, t, currencySymbol, isLocal, isLiked, onToggleFavorite, favLoading }) => {
   const itemId = item.id || item._id;
   const imgSrc =
     item.primaryImage ||
     (Array.isArray(item.guestHouseImage) && item.guestHouseImage[0]) ||
     "assets/images/room-img/room-1.jpg";
   const priceVal = Number(
-    item.startingPrice ?? item.highlightedRoom?.pricePerNight ?? 0
+    isLocal
+      ? item.startingPrice ?? item.highlightedRoom?.pricePerNight ?? 0
+      : item.touristPrice ??
+          item.highlightedRoom?.touristPricePerNight ??
+          item.startingPrice ??
+          item.highlightedRoom?.pricePerNight ??
+          0
   );
   const ratingVal = item.rating ?? "0.0";
   const reviewsCount = Number(item.totalReviews ?? item.reviews ?? 0);
@@ -140,7 +146,7 @@ const RoomCard = ({ item, t, currencySymbol, isLiked, onToggleFavorite, favLoadi
 
 const RoomRecommendation = () => {
   const { lang, t } = useLanguage();
-  const { currencySymbol } = useCurrency();
+  const { currencySymbol, isLocal } = useCurrency();
   const navigate = useNavigate();
 
   const [atollTabs, setAtollTabs] = useState([]);
@@ -320,6 +326,7 @@ const RoomRecommendation = () => {
                   item={item}
                   t={t}
                   currencySymbol={currencySymbol}
+                  isLocal={isLocal}
                   isLiked={Boolean(wishlistMap[id])}
                   favLoading={Boolean(favLoadingMap[id])}
                   onToggleFavorite={handleToggleFavorite}
