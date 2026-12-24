@@ -518,7 +518,7 @@ const Activities = () => {
                 </div>
 
                 {/* Rate Type (Auto-detected from user country) */}
-                <div className="mb-4">
+                {/* <div className="mb-4">
                   <label className="form-label fw-semibold small text-dark mb-2">
                     {t("currencyAndRate")}
                   </label>
@@ -533,7 +533,7 @@ const Activities = () => {
                     <span>{rateType === "local" ? t("localRate") : t("touristRate")}</span>
                     <span>{rateType === "local" ? "MVR" : "USD ($)"}</span>
                   </div>
-                </div>
+                </div> */}
 
                 {/* Atoll */}
                 <div className="mb-4">
@@ -866,9 +866,9 @@ const Activities = () => {
                             </div>
 
                             {/* Right Content */}
-                            <div className="col-md-8 d-flex flex-column p-4">
-                              <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
-                                <div>
+                            <div className="col-md-8 d-flex flex-column p-3 p-md-4">
+                              <div className="d-flex flex-column flex-md-row justify-content-between align-items-start gap-2 gap-md-3 mb-2">
+                                <div className="flex-grow-1 min-w-0">
                                   <div className="small text-muted mb-1">
                                     <i
                                       className="fa-solid fa-location-dot me-1"
@@ -878,7 +878,11 @@ const Activities = () => {
                                   </div>
                                   <h4
                                     className="fw-bold mb-1"
-                                    style={{ color: "#1e293b", fontSize: "20px" }}
+                                    style={{
+                                      color: "#1e293b",
+                                      fontSize: "19px",
+                                      lineHeight: 1.3,
+                                    }}
                                   >
                                     {title}
                                   </h4>
@@ -889,17 +893,23 @@ const Activities = () => {
                                   )}
                                 </div>
 
-                                <div className="text-md-end">
-                                  <div className="small text-muted">{t("startingFrom")}</div>
+                                <div
+                                  className="flex-shrink-0 text-md-end"
+                                  style={{ whiteSpace: "nowrap" }}
+                                >
+                                  <div className="small text-muted" style={{ fontSize: "12px" }}>
+                                    {t("startingFrom")}
+                                  </div>
                                   <div
                                     className="fw-bold"
-                                    style={{ color: "#F29E4C", fontSize: "22px" }}
+                                    style={{
+                                      color: "#F29E4C",
+                                      fontSize: "22px",
+                                      lineHeight: 1.15,
+                                    }}
                                   >
                                     {currencySymbol}
                                     {priceVal}
-                                  </div>
-                                  <div className="small text-muted" style={{ fontSize: "11px" }}>
-                                    {rateType === "local" ? t("localRate") : t("touristRate")}
                                   </div>
                                 </div>
                               </div>

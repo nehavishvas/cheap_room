@@ -45,12 +45,66 @@ export const getCustomerPromoDetails = async (promoCode, token) => {
 };
 
 /**
- * 97. Customer - Apply / Validate Promo Code
+ * 106. Customer - Apply / Validate Promo Code (UPDATED)
  */
-export const applyPromoCode = async ({ promoCode, amount }, token) => {
+export const applyPromoCode = async (
+  { promoCode, subtotal, amount, taxPercent, cleaningFee },
+  token
+) => {
+  const resolvedSubtotal = Number(subtotal ?? amount ?? 0);
+  const payload = {
+    promoCode,
+    subtotal: resolvedSubtotal,
+    ...(taxPercent !== undefined ? { taxPercent: Number(taxPercent) } : {}),
+    ...(cleaningFee !== undefined ? { cleaningFee: Number(cleaningFee) } : {}),
+  };
   const response = await axios.post(
     `${API_BASE_URL}/api/customer/promos/apply`,
-    { promoCode, amount },
+    payload,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+  return response.data;
+};
+
+/**
+ * 107. Customer - Remove Promo Code (NEW)
+ */
+export const removePromoCode = async (
+  { subtotal, amount, taxPercent, cleaningFee },
+  token
+) => {
+  const resolvedSubtotal = Number(subtotal ?? amount ?? 0);
+  const payload = {
+    subtotal: resolvedSubtotal,
+    ...(taxPercent !== undefined ? { taxPercent: Number(taxPercent) } : {}),
+    ...(cleaningFee !== undefined ? { cleaningFee: Number(cleaningFee) } : {}),
+  };
+  const response = await axios.post(
+    `${API_BASE_URL}/api/customer/promos/remove`,
+    payload,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+  return response.data;
+};
+
+/**
+ * 108. Customer - Recommended & Eligible Promo Codes (NEW)
+ */
+export const getRecommendedPromos = async ({ subtotal, amount }, token) => {
+  const resolvedSubtotal = Number(subtotal ?? amount ?? 0);
+  const response = await axios.post(
+    `${API_BASE_URL}/api/customer/promos/recommended`,
+    { subtotal: resolvedSubtotal },
     {
       headers: {
         Authorization: `Bearer ${token}`,

@@ -21,6 +21,8 @@ import {
 import {
   getCustomerPromosList,
   applyPromoCode,
+  removePromoCode,
+  getRecommendedPromos,
   showCustomerPromoDetails,
 } from "../../api/promoApi";
 import { useLanguage } from "../../context/LanguageContext";
@@ -162,6 +164,7 @@ const GuesthouseDetails = () => {
   const [promoCodeInput, setPromoCodeInput] = useState("");
   const [appliedPromoCode, setAppliedPromoCode] = useState("");
   const [availablePromos, setAvailablePromos] = useState([]);
+  const [recommendedPromo, setRecommendedPromo] = useState(null);
   const [promoApplying, setPromoApplying] = useState(false);
   const [promoError, setPromoError] = useState("");
   const [bookingSummary, setBookingSummary] = useState(null);
@@ -562,6 +565,53 @@ const GuesthouseDetails = () => {
     };
   }, []);
 
+  // Fetch recommended & eligible promos for current subtotal (API #108)
+  const summarySubtotal = Number(
+    bookingSummary?.subtotal ??
+      bookingSummary?.subTotal ??
+      bookingSummary?.basePrice ??
+      bookingSummary?.amount ??
+      0
+  );
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token || summarySubtotal <= 0) {
+      setRecommendedPromo(bookingSummary?.recommendedPromo || null);
+      return;
+    }
+    let isCancelled = false;
+    getRecommendedPromos({ subtotal: summarySubtotal }, token)
+      .then((res) => {
+        if (isCancelled) return;
+        const rec =
+          res?.data?.recommendedPromo || bookingSummary?.recommendedPromo || null;
+        setRecommendedPromo(rec);
+        const eligible = Array.isArray(res?.data?.eligiblePromos)
+          ? res.data.eligiblePromos
+          : null;
+        if (eligible && eligible.length > 0) {
+          setAvailablePromos((prev) => {
+            const byCode = new Map(
+              prev.map((p) => [String(p.code || "").toUpperCase(), p])
+            );
+            eligible.forEach((ep) => {
+              const key = String(ep.code || "").toUpperCase();
+              byCode.set(key, { ...(byCode.get(key) || {}), ...ep });
+            });
+            return Array.from(byCode.values());
+          });
+        }
+      })
+      .catch(() => {
+        if (!isCancelled) {
+          setRecommendedPromo(bookingSummary?.recommendedPromo || null);
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [summarySubtotal, bookingSummary?.recommendedPromo]);
+
   const handleShareClick = () => {
     setIsShareOpen((prev) => !prev);
   };
@@ -853,20 +903,32 @@ const GuesthouseDetails = () => {
       setPromoApplying(true);
       setPromoError("");
       const baseAmt = Number(
-        bookingSummary?.basePrice ??
+        bookingSummary?.subtotal ??
+          bookingSummary?.subTotal ??
+          bookingSummary?.basePrice ??
           bookingSummary?.amount ??
           bookingSummary?.totalAmount ??
           bookingSummary?.finalAmount ??
           0
       );
+      const taxPct = Number(bookingSummary?.taxPercent ?? 0);
+      const cleanFee = Number(bookingSummary?.cleaningFee ?? 0);
       const res = await applyPromoCode(
-        { promoCode: cleanCode, amount: baseAmt },
+        {
+          promoCode: cleanCode,
+          subtotal: baseAmt,
+          taxPercent: taxPct,
+          cleaningFee: cleanFee,
+        },
         token
       );
       if (res?.success) {
         setPromoCodeInput(cleanCode);
         setAppliedPromoCode(cleanCode);
         setSummaryError("");
+        if (res?.data) {
+          setBookingSummary((prev) => ({ ...(prev || {}), ...res.data }));
+        }
       } else {
         setAppliedPromoCode("");
         setPromoError(res?.message || "Invalid promo code.");
@@ -885,11 +947,39 @@ const GuesthouseDetails = () => {
     }
   };
 
-  const handleClearPromo = () => {
+  const handleClearPromo = async () => {
+    const token = getAuthToken();
+    const baseAmt = Number(
+      bookingSummary?.subtotal ??
+        bookingSummary?.subTotal ??
+        bookingSummary?.basePrice ??
+        bookingSummary?.amount ??
+        0
+    );
+    const taxPct = Number(bookingSummary?.taxPercent ?? 0);
+    const cleanFee = Number(bookingSummary?.cleaningFee ?? 0);
+
     setPromoCodeInput("");
     setAppliedPromoCode("");
     setPromoError("");
     setSummaryError("");
+
+    if (token && baseAmt > 0) {
+      try {
+        setPromoApplying(true);
+        const res = await removePromoCode(
+          { subtotal: baseAmt, taxPercent: taxPct, cleaningFee: cleanFee },
+          token
+        );
+        if (res?.success && res?.data) {
+          setBookingSummary((prev) => ({ ...(prev || {}), ...res.data }));
+        }
+      } catch {
+        // Summary effect will also refresh without promoCode
+      } finally {
+        setPromoApplying(false);
+      }
+    }
   };
 
   // Live filter handler: requires login to filter dates/guests; resets rooms if dates are cleared
@@ -2059,6 +2149,59 @@ const GuesthouseDetails = () => {
                             </button>
                           )}
                         </div>
+                        {recommendedPromo &&
+                          recommendedPromo.code &&
+                          recommendedPromo.isEligibleForSubtotal !== false &&
+                          !appliedPromoCode && (
+                            <div
+                              className="d-flex align-items-center justify-content-between gap-2 rounded-3 px-2 py-2 mt-2"
+                              style={{
+                                backgroundColor: "#f0fdf4",
+                                border: "1px solid #bbf7d0",
+                              }}
+                            >
+                              <div
+                                className="small"
+                                style={{ color: "#166534", lineHeight: 1.3 }}
+                              >
+                                <i className="fa-solid fa-sparkles me-1" />
+                                <strong>Best offer:</strong> {recommendedPromo.code}
+                                {Number(recommendedPromo.estimatedSavings) > 0 && (
+                                  <span>
+                                    {" "}
+                                    (Save {currencySymbol}
+                                    {recommendedPromo.estimatedSavings})
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={
+                                  summaryLoading ||
+                                  promoApplying ||
+                                  selectedRoomIds.length === 0 ||
+                                  Boolean(availableRoomsError)
+                                }
+                                className="btn btn-sm fw-semibold text-white px-2 py-1 flex-shrink-0"
+                                style={{
+                                  backgroundColor: "#16a34a",
+                                  fontSize: "11px",
+                                  borderRadius: "8px",
+                                }}
+                                onClick={() => {
+                                  setPromoCodeInput(recommendedPromo.code);
+                                  if (
+                                    selectedRoomIds.length > 0 &&
+                                    !availableRoomsError
+                                  ) {
+                                    handleApplyPromo(recommendedPromo.code);
+                                  }
+                                }}
+                              >
+                                Apply
+                              </button>
+                            </div>
+                          )}
                         {availablePromos.length > 0 && !appliedPromoCode && (
                           <div className="d-flex flex-wrap gap-1 mt-2">
                             {availablePromos.slice(0, 4).map((p) => {

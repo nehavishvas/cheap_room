@@ -81,6 +81,12 @@ const MyAccount = () => {
   const [profileLoading, setProfileLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [countries, setCountries] = useState([]);
+  const [countriesLoading, setCountriesLoading] = useState(false);
+  const [isCountryOpen, setIsCountryOpen] = useState(false);
+  const [countrySearchInput, setCountrySearchInput] = useState("");
+  const [debouncedCountrySearch, setDebouncedCountrySearch] = useState("");
+  const countryDropdownRef = useRef(null);
 
   // Password state for "Change Password" tab
   const [passwords, setPasswords] = useState({
@@ -276,6 +282,55 @@ const MyAccount = () => {
   useEffect(() => {
     fetchMyProfile();
   }, [fetchMyProfile]);
+
+  // Close country code dropdown on outside click
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (
+        countryDropdownRef.current &&
+        !countryDropdownRef.current.contains(e.target)
+      ) {
+        setIsCountryOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  // Debounce country search input for /api/public/countries?search=...
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedCountrySearch(countrySearchInput.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [countrySearchInput]);
+
+  // Fetch active countries list for country code selector
+  useEffect(() => {
+    let isCancelled = false;
+    setCountriesLoading(true);
+    axios
+      .get(API_ENDPOINTS.COUNTRIES, {
+        params: {
+          lang: lang || "en",
+          ...(debouncedCountrySearch ? { search: debouncedCountrySearch } : {}),
+        },
+      })
+      .then((res) => {
+        if (isCancelled) return;
+        const list = Array.isArray(res.data?.data) ? res.data.data : [];
+        setCountries(list);
+      })
+      .catch(() => {
+        if (!isCancelled) setCountries([]);
+      })
+      .finally(() => {
+        if (!isCancelled) setCountriesLoading(false);
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [lang, debouncedCountrySearch]);
 
   // Fetch logged-in customer's reviews list
   const fetchMyReviews = useCallback(async () => {
@@ -1210,6 +1265,9 @@ const MyAccount = () => {
       formPayload.append("name", trimmedName);
       formPayload.append("email", trimmedEmail);
       formPayload.append("phone", cleanPhone);
+      if (formData.countryCode) {
+        formPayload.append("countryCode", formData.countryCode);
+      }
       formPayload.append("address", trimmedAddress);
 
       const { data } = await axios.post(API_ENDPOINTS.UPDATE_PROFILE, formPayload, {
@@ -1227,6 +1285,7 @@ const MyAccount = () => {
       const nextName = updated.name || trimmedName;
       const nextEmail = updated.email || trimmedEmail;
       const nextPhone = updated.phone || cleanPhone;
+      const nextCountryCode = updated.countryCode ?? formData.countryCode;
       const nextAddress = updated.address ?? trimmedAddress;
       const nextImage = updated.profileImage || avatar;
 
@@ -1235,6 +1294,7 @@ const MyAccount = () => {
         name: nextName,
         email: nextEmail,
         phone: nextPhone,
+        countryCode: nextCountryCode,
         address: nextAddress
       }));
       if (nextImage) setAvatar(nextImage);
@@ -1243,6 +1303,9 @@ const MyAccount = () => {
         id: updated.id,
         name: nextName,
         email: nextEmail,
+        countryCode: nextCountryCode,
+        isLocal: updated.isLocal,
+        currency: updated.currency,
         profileImage: nextImage
       });
 
@@ -1828,20 +1891,128 @@ const MyAccount = () => {
                           <div className="col-md-6 profile-form-group">
                             <label className="profile-form-label">{t("phoneNumber")}</label>
                             <div className="d-flex align-items-center gap-2">
-                              {formData.countryCode && (
-                                <span
-                                  className="profile-form-control d-inline-flex align-items-center justify-content-center fw-semibold flex-shrink-0"
+                              <div
+                                className="position-relative flex-shrink-0"
+                                ref={countryDropdownRef}
+                              >
+                                <button
+                                  type="button"
+                                  aria-label="Select country code"
+                                  aria-expanded={isCountryOpen}
+                                  className="profile-form-control d-flex align-items-center justify-content-between gap-2"
                                   style={{
-                                    width: "auto",
-                                    minWidth: "68px",
+                                    width: "145px",
                                     backgroundColor: "#f8fafc",
-                                    color: "#1e293b",
+                                    color: formData.countryCode ? "#1e293b" : "#64748b",
+                                    fontWeight: 600,
+                                    cursor: "pointer",
                                   }}
-                                  title="Country Code"
+                                  onClick={() => setIsCountryOpen((prev) => !prev)}
                                 >
-                                  {formData.countryCode}
-                                </span>
-                              )}
+                                  <span className="text-truncate">
+                                    {formData.countryCode || "Country Code"}
+                                  </span>
+                                  <i
+                                    className="fa-solid fa-chevron-down small text-muted"
+                                    style={{
+                                      fontSize: "11px",
+                                      transition: "transform 0.2s ease",
+                                      transform: isCountryOpen
+                                        ? "rotate(180deg)"
+                                        : "rotate(0deg)",
+                                    }}
+                                  />
+                                </button>
+
+                                {isCountryOpen && (
+                                  <div
+                                    className="position-absolute start-0 mt-1 bg-white border rounded-3 shadow-lg p-2"
+                                    style={{ zIndex: 1050, width: "290px" }}
+                                  >
+                                    <div className="input-group input-group-sm mb-2">
+                                      <span className="input-group-text bg-white border-end-0 text-muted">
+                                        <i className="fa-solid fa-magnifying-glass" />
+                                      </span>
+                                      <input
+                                        type="text"
+                                        className="form-control border-start-0"
+                                        placeholder={
+                                          lang === "cn"
+                                            ? "搜索国家、区号 (+960) 或代码..."
+                                            : "Search country, code (+960), ISO..."
+                                        }
+                                        value={countrySearchInput}
+                                        onChange={(e) =>
+                                          setCountrySearchInput(e.target.value)
+                                        }
+                                        autoFocus
+                                      />
+                                    </div>
+
+                                    <div
+                                      style={{
+                                        maxHeight: "210px",
+                                        overflowY: "auto",
+                                      }}
+                                    >
+                                      {countriesLoading ? (
+                                        <div className="text-center text-muted small py-3">
+                                          {t("loadingCountries")}
+                                        </div>
+                                      ) : countries.filter((c) => c.countryCode).length ===
+                                        0 ? (
+                                        <div className="text-center text-muted small py-3">
+                                          No countries found
+                                        </div>
+                                      ) : (
+                                        countries
+                                          .filter((c) => c.countryCode)
+                                          .map((c) => {
+                                            const cId =
+                                              c.id ||
+                                              c._id ||
+                                              `${c.name}-${c.countryCode}`;
+                                            const isSelected =
+                                              formData.countryCode === c.countryCode;
+                                            return (
+                                              <button
+                                                key={cId}
+                                                type="button"
+                                                className="btn btn-sm w-100 text-start d-flex align-items-center justify-content-between rounded-2 px-2 py-2"
+                                                style={{
+                                                  backgroundColor: isSelected
+                                                    ? "#fff7ed"
+                                                    : "transparent",
+                                                  color: isSelected
+                                                    ? "#ea580c"
+                                                    : "#1e293b",
+                                                  fontWeight: isSelected ? 600 : 400,
+                                                  border: "none",
+                                                }}
+                                                onClick={() => {
+                                                  setFormData((prev) => ({
+                                                    ...prev,
+                                                    countryCode: c.countryCode,
+                                                  }));
+                                                  setIsCountryOpen(false);
+                                                  setCountrySearchInput("");
+                                                }}
+                                              >
+                                                <span className="text-truncate me-2">
+                                                  {c.name}
+                                                </span>
+                                                <span className="small text-muted flex-shrink-0">
+                                                  {c.countryCode}
+                                                </span>
+                                              </button>
+                                            );
+                                          })
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
                               <input
                                 type="tel"
                                 name="phone"

@@ -61,6 +61,8 @@ export const API_ENDPOINTS = {
   CUSTOMER_PROMOS_LIST: getApiUrl("/api/customer/promos/list"),
   CUSTOMER_PROMO_DETAILS: getApiUrl("/api/customer/promos/details"),
   CUSTOMER_PROMO_APPLY: getApiUrl("/api/customer/promos/apply"),
+  CUSTOMER_PROMO_REMOVE: getApiUrl("/api/customer/promos/remove"),
+  CUSTOMER_PROMO_RECOMMENDED: getApiUrl("/api/customer/promos/recommended"),
 };
 
 export default API_ENDPOINTS;

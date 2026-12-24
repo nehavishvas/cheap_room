@@ -15,6 +15,8 @@ import {
 import {
   getCustomerPromosList,
   applyPromoCode,
+  removePromoCode,
+  getRecommendedPromos,
   showCustomerPromoDetails,
 } from "../../api/promoApi";
 import { API_BASE_URL } from "../../api/apiConfig";
@@ -22,12 +24,24 @@ import { API_BASE_URL } from "../../api/apiConfig";
 const FALLBACK_ACTIVITY_IMG = "assets/images/aboutsImg/milaidhoo-maldives.jpg";
 
 const resolveActivityImage = (raw) => {
-  if (!raw || typeof raw !== "string") return FALLBACK_ACTIVITY_IMG;
-  if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("data:")) {
-    return raw;
+  const value =
+    typeof raw === "string"
+      ? raw
+      : raw && typeof raw === "object"
+        ? raw.url || raw.imageUrl || raw.image || raw.src || raw.path
+        : null;
+  if (!value || typeof value !== "string") return FALLBACK_ACTIVITY_IMG;
+  const trimmed = value.trim();
+  if (!trimmed) return FALLBACK_ACTIVITY_IMG;
+  if (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("data:")
+  ) {
+    return trimmed;
   }
   const cleanBase = API_BASE_URL.replace(/\/$/, "");
-  const cleanPath = raw.startsWith("/") ? raw : `/${raw}`;
+  const cleanPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
   return `${cleanBase}${cleanPath}`;
 };
 
@@ -132,6 +146,8 @@ const ActivityDetails = () => {
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [error, setError] = useState("");
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const thumbStripRef = useRef(null);
 
   // Booking selections
   const [selectedPackageId, setSelectedPackageId] = useState("");
@@ -145,6 +161,7 @@ const ActivityDetails = () => {
   const [promoCodeInput, setPromoCodeInput] = useState("");
   const [appliedPromoCode, setAppliedPromoCode] = useState("");
   const [availablePromos, setAvailablePromos] = useState([]);
+  const [recommendedPromo, setRecommendedPromo] = useState(null);
   const [promoApplying, setPromoApplying] = useState(false);
   const [promoFeedback, setPromoFeedback] = useState("");
   const [summary, setSummary] = useState(null);
@@ -330,10 +347,10 @@ const ActivityDetails = () => {
         const list = Array.isArray(res?.data)
           ? res.data
           : Array.isArray(res?.data?.promos)
-          ? res.data.promos
-          : Array.isArray(res?.promos)
-          ? res.promos
-          : [];
+            ? res.data.promos
+            : Array.isArray(res?.promos)
+              ? res.promos
+              : [];
         setAvailablePromos(list);
       })
       .catch(() => {
@@ -343,6 +360,48 @@ const ActivityDetails = () => {
       isCancelled = true;
     };
   }, []);
+
+  // Fetch recommended & eligible promos for current subtotal (API #108)
+  const summarySubtotal = Number(
+    summary?.subtotal ?? summary?.subTotal ?? summary?.amount ?? summary?.basePrice ?? 0
+  );
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token || summarySubtotal <= 0) {
+      setRecommendedPromo(summary?.recommendedPromo || null);
+      return;
+    }
+    let isCancelled = false;
+    getRecommendedPromos({ subtotal: summarySubtotal }, token)
+      .then((res) => {
+        if (isCancelled) return;
+        const rec = res?.data?.recommendedPromo || summary?.recommendedPromo || null;
+        setRecommendedPromo(rec);
+        const eligible = Array.isArray(res?.data?.eligiblePromos)
+          ? res.data.eligiblePromos
+          : null;
+        if (eligible && eligible.length > 0) {
+          setAvailablePromos((prev) => {
+            const byCode = new Map(
+              prev.map((p) => [String(p.code || "").toUpperCase(), p])
+            );
+            eligible.forEach((ep) => {
+              const key = String(ep.code || "").toUpperCase();
+              byCode.set(key, { ...(byCode.get(key) || {}), ...ep });
+            });
+            return Array.from(byCode.values());
+          });
+        }
+      })
+      .catch(() => {
+        if (!isCancelled) {
+          setRecommendedPromo(summary?.recommendedPromo || null);
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [summarySubtotal, summary?.recommendedPromo]);
 
   const handleApplyPromoCode = async (overrideCode) => {
     const token = getAuthToken();
@@ -365,18 +424,28 @@ const ActivityDetails = () => {
       setPromoFeedback("");
       const baseAmt = Number(
         summary?.subtotal ??
-          summary?.subTotal ??
-          summary?.amount ??
-          summary?.basePrice ??
-          0
+        summary?.subTotal ??
+        summary?.amount ??
+        summary?.basePrice ??
+        0
       );
+      const taxPct = Number(summary?.taxPercent ?? activity?.taxPercent ?? 0);
+      const cleanFee = Number(summary?.cleaningFee ?? 0);
       const res = await applyPromoCode(
-        { promoCode: trimmed, amount: baseAmt },
+        {
+          promoCode: trimmed,
+          subtotal: baseAmt,
+          taxPercent: taxPct,
+          cleaningFee: cleanFee,
+        },
         token
       );
       if (res?.success) {
         setPromoCodeInput(trimmed);
         setAppliedPromoCode(trimmed);
+        if (res?.data) {
+          setSummary((prev) => ({ ...(prev || {}), ...res.data }));
+        }
       } else {
         setAppliedPromoCode("");
         setPromoFeedback(res?.message || "Invalid promo code.");
@@ -386,19 +455,47 @@ const ActivityDetails = () => {
       const status = err.response?.status;
       setPromoFeedback(
         err.response?.data?.message ||
-          (status === 403
-            ? "This promo code is not assigned to your account."
-            : err.message || "Invalid promo code.")
+        (status === 403
+          ? "This promo code is not assigned to your account."
+          : err.message || "Invalid promo code.")
       );
     } finally {
       setPromoApplying(false);
     }
   };
 
-  const handleRemovePromoCode = () => {
+  const handleRemovePromoCode = async () => {
+    const token = getAuthToken();
+    const baseAmt = Number(
+      summary?.subtotal ??
+      summary?.subTotal ??
+      summary?.amount ??
+      summary?.basePrice ??
+      0
+    );
+    const taxPct = Number(summary?.taxPercent ?? activity?.taxPercent ?? 0);
+    const cleanFee = Number(summary?.cleaningFee ?? 0);
+
     setPromoCodeInput("");
     setAppliedPromoCode("");
     setPromoFeedback("");
+
+    if (token && baseAmt > 0) {
+      try {
+        setPromoApplying(true);
+        const res = await removePromoCode(
+          { subtotal: baseAmt, taxPercent: taxPct, cleaningFee: cleanFee },
+          token
+        );
+        if (res?.success && res?.data) {
+          setSummary((prev) => ({ ...(prev || {}), ...res.data }));
+        }
+      } catch {
+        // Summary effect will also refresh without promoCode
+      } finally {
+        setPromoApplying(false);
+      }
+    }
   };
 
   const handleSelectPackage = (pkgId) => {
@@ -541,8 +638,42 @@ const ActivityDetails = () => {
       ...(Array.isArray(activity.images) ? activity.images : []),
       ...(Array.isArray(selectedPackage?.photos) ? selectedPackage.photos : []),
     ].filter(Boolean);
-    return Array.from(new Set(raw)).map(resolveActivityImage);
+    const resolved = raw.map(resolveActivityImage).filter(Boolean);
+    return Array.from(new Set(resolved));
   })();
+
+  const safeImageIdx =
+    imagesList.length > 0 ? Math.min(activeImageIdx, imagesList.length - 1) : 0;
+  const currentMainImage = imagesList[safeImageIdx] || FALLBACK_ACTIVITY_IMG;
+
+  const goToImage = useCallback(
+    (idx) => {
+      if (imagesList.length === 0) return;
+      const nextIdx = (idx + imagesList.length) % imagesList.length;
+      setActiveImageIdx(nextIdx);
+      const strip = thumbStripRef.current;
+      const targetThumb = strip?.children?.[nextIdx];
+      if (targetThumb && typeof targetThumb.scrollIntoView === "function") {
+        targetThumb.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+          inline: "center",
+        });
+      }
+    },
+    [imagesList.length]
+  );
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setLightboxOpen(false);
+      else if (e.key === "ArrowLeft") goToImage(safeImageIdx - 1);
+      else if (e.key === "ArrowRight") goToImage(safeImageIdx + 1);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxOpen, safeImageIdx, goToImage]);
 
   const packageTimeSlots = Array.isArray(selectedPackage?.timeSlots)
     ? selectedPackage.timeSlots
@@ -647,44 +778,306 @@ const ActivityDetails = () => {
             <div className="row g-4">
               {/* LEFT: Gallery, Overview, Packages & Rules */}
               <div className="col-lg-8">
-                {/* Main Image + Thumbnails */}
-                <div className="bg-white rounded-4 border shadow-sm overflow-hidden mb-4">
-                  <div style={{ height: "400px", backgroundColor: "#e2e8f0" }}>
+                {/* Main Image Slider + Thumbnails */}
+                <div className="bg-white rounded-4 border shadow-sm p-3 mb-4">
+                  <div
+                    className="position-relative overflow-hidden"
+                    style={{
+                      height: "clamp(260px, 40vw, 400px)",
+                      borderRadius: "14px",
+                      backgroundColor: "#f1f5f9",
+                    }}
+                  >
+                    {/* Main slider image filling the card cleanly */}
                     <img
-                      src={imagesList[activeImageIdx] || FALLBACK_ACTIVITY_IMG}
-                      alt={activity?.name || activity?.title}
+                      src={currentMainImage}
+                      alt={activity?.name || activity?.title || "Activity"}
+                      onClick={() => setLightboxOpen(true)}
                       className="w-100 h-100"
-                      style={{ objectFit: "cover" }}
+                      style={{
+                        objectFit: "cover",
+                        objectPosition: "center",
+                        cursor: "zoom-in",
+                        display: "block",
+                      }}
                       onError={(e) => {
                         e.currentTarget.onerror = null;
                         e.currentTarget.src = FALLBACK_ACTIVITY_IMG;
                       }}
                     />
-                  </div>
-                  {imagesList.length > 1 && (
-                    <div className="d-flex gap-2 p-3 overflow-auto">
-                      {imagesList.map((imgUrl, idx) => (
-                        <img
-                          key={idx}
-                          src={imgUrl}
-                          alt={`Thumbnail ${idx + 1}`}
-                          onClick={() => setActiveImageIdx(idx)}
-                          style={{
-                            width: "84px",
-                            height: "60px",
-                            objectFit: "cover",
-                            borderRadius: "10px",
-                            cursor: "pointer",
-                            border:
-                              activeImageIdx === idx
-                                ? "2px solid #F29E4C"
-                                : "2px solid transparent",
+
+                    {/* Subtle bottom gradient for dot & counter legibility */}
+                    {imagesList.length > 1 && (
+                      <div
+                        className="position-absolute bottom-0 start-0 end-0"
+                        style={{
+                          height: "68px",
+                          background:
+                            "linear-gradient(to top, rgba(15, 23, 42, 0.55) 0%, rgba(15, 23, 42, 0) 100%)",
+                          pointerEvents: "none",
+                          zIndex: 1,
+                        }}
+                      />
+                    )}
+
+                    {/* Top-right expand button */}
+                    <button
+                      type="button"
+                      onClick={() => setLightboxOpen(true)}
+                      title="View full size"
+                      aria-label="View full size image"
+                      className="btn btn-sm position-absolute top-0 end-0 m-3 rounded-circle d-flex align-items-center justify-content-center border-0"
+                      style={{
+                        width: "34px",
+                        height: "34px",
+                        backgroundColor: "rgba(15, 23, 42, 0.65)",
+                        color: "#fff",
+                        backdropFilter: "blur(6px)",
+                        zIndex: 2,
+                      }}
+                    >
+                      <i className="fa-solid fa-expand" style={{ fontSize: "13px" }} />
+                    </button>
+
+                    {/* Prev / Next slider arrows */}
+                    {imagesList.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            goToImage(safeImageIdx - 1);
                           }}
-                        />
-                      ))}
+                          aria-label="Previous image"
+                          className="btn position-absolute top-50 start-0 translate-middle-y ms-3 rounded-circle d-flex align-items-center justify-content-center border-0 shadow-sm"
+                          style={{
+                            width: "38px",
+                            height: "38px",
+                            backgroundColor: "rgba(15, 23, 42, 0.68)",
+                            color: "#fff",
+                            zIndex: 2,
+                            backdropFilter: "blur(6px)",
+                          }}
+                        >
+                          <i className="fa-solid fa-chevron-left" style={{ fontSize: "13px" }} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            goToImage(safeImageIdx + 1);
+                          }}
+                          aria-label="Next image"
+                          className="btn position-absolute top-50 end-0 translate-middle-y me-3 rounded-circle d-flex align-items-center justify-content-center border-0 shadow-sm"
+                          style={{
+                            width: "38px",
+                            height: "38px",
+                            backgroundColor: "rgba(15, 23, 42, 0.68)",
+                            color: "#fff",
+                            zIndex: 2,
+                            backdropFilter: "blur(6px)",
+                          }}
+                        >
+                          <i className="fa-solid fa-chevron-right" style={{ fontSize: "13px" }} />
+                        </button>
+                      </>
+                    )}
+
+                    {/* Bottom-left dot indicators + Bottom-right counter pill */}
+                    {imagesList.length > 1 && (
+                      <div
+                        className="position-absolute bottom-0 start-0 end-0 px-3 pb-3 d-flex align-items-center justify-content-between gap-3"
+                        style={{ zIndex: 2 }}
+                      >
+                        <div className="d-flex align-items-center gap-1 flex-wrap">
+                          {imagesList.map((_, idx) => {
+                            const isActive = safeImageIdx === idx;
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  goToImage(idx);
+                                }}
+                                aria-label={`Go to image ${idx + 1}`}
+                                className="border-0 p-0"
+                                style={{
+                                  width: isActive ? "22px" : "6px",
+                                  height: "6px",
+                                  borderRadius: "999px",
+                                  backgroundColor: isActive
+                                    ? "#F29E4C"
+                                    : "rgba(255, 255, 255, 0.65)",
+                                  cursor: "pointer",
+                                  transition: "all 0.2s ease",
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        <span
+                          className="badge rounded-pill px-2 py-1"
+                          style={{
+                            backgroundColor: "rgba(15, 23, 42, 0.78)",
+                            color: "#fff",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            backdropFilter: "blur(6px)",
+                          }}
+                        >
+                          {safeImageIdx + 1}/{imagesList.length}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Thumbnail strip */}
+                  {imagesList.length > 1 && (
+                    <div
+                      ref={thumbStripRef}
+                      className="d-flex align-items-center gap-2 pt-3 pb-1 overflow-auto"
+                      style={{ scrollbarWidth: "thin" }}
+                    >
+                      {imagesList.map((imgUrl, idx) => {
+                        const isActive = safeImageIdx === idx;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => goToImage(idx)}
+                            aria-label={`View image ${idx + 1}`}
+                            className="p-0 bg-transparent flex-shrink-0"
+                            style={{
+                              width: "86px",
+                              height: "56px",
+                              borderRadius: "8px",
+                              overflow: "hidden",
+                              cursor: "pointer",
+                              border: isActive
+                                ? "2px solid #F29E4C"
+                                : "1px solid #cbd5e1",
+                              boxShadow: isActive
+                                ? "0 0 0 2px rgba(242, 158, 76, 0.22)"
+                                : "none",
+                              transition: "border-color 0.18s ease, box-shadow 0.18s ease",
+                              backgroundColor: "#f1f5f9",
+                            }}
+                          >
+                            <img
+                              src={imgUrl}
+                              alt={`Thumbnail ${idx + 1}`}
+                              className="w-100 h-100"
+                              style={{ objectFit: "cover", display: "block" }}
+                              onError={(e) => {
+                                e.currentTarget.onerror = null;
+                                e.currentTarget.src = FALLBACK_ACTIVITY_IMG;
+                              }}
+                            />
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
+
+                {/* Fullscreen Lightbox Modal */}
+                {lightboxOpen && (
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Activity image gallery"
+                    onClick={() => setLightboxOpen(false)}
+                    className="position-fixed top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center p-3"
+                    style={{
+                      backgroundColor: "rgba(2, 6, 23, 0.92)",
+                      zIndex: 1060,
+                      backdropFilter: "blur(6px)",
+                    }}
+                  >
+                    <div
+                      className="position-absolute top-0 start-0 end-0 d-flex align-items-center justify-content-between px-4 py-3"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-white-50 small fw-semibold">
+                        {imagesList.length > 1
+                          ? `Image ${safeImageIdx + 1} of ${imagesList.length}`
+                          : activity?.name || activity?.title || "Activity Image"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLightboxOpen(false)}
+                        aria-label="Close gallery"
+                        className="btn btn-sm rounded-circle d-flex align-items-center justify-content-center border-0"
+                        style={{
+                          width: "38px",
+                          height: "38px",
+                          backgroundColor: "rgba(255, 255, 255, 0.14)",
+                          color: "#fff",
+                        }}
+                      >
+                        <i className="fa-solid fa-xmark" />
+                      </button>
+                    </div>
+
+                    <div
+                      className="position-relative d-flex align-items-center justify-content-center w-100"
+                      style={{ maxWidth: "1100px", maxHeight: "82vh" }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {imagesList.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => goToImage(safeImageIdx - 1)}
+                          aria-label="Previous image"
+                          className="btn rounded-circle d-flex align-items-center justify-content-center border-0 me-2 me-md-3 flex-shrink-0"
+                          style={{
+                            width: "44px",
+                            height: "44px",
+                            backgroundColor: "rgba(255, 255, 255, 0.16)",
+                            color: "#fff",
+                          }}
+                        >
+                          <i className="fa-solid fa-chevron-left" />
+                        </button>
+                      )}
+
+                      <img
+                        src={currentMainImage}
+                        alt={activity?.name || activity?.title || "Activity"}
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: "80vh",
+                          objectFit: "contain",
+                          borderRadius: "12px",
+                          boxShadow: "0 20px 50px rgba(0,0,0,0.5)",
+                        }}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = FALLBACK_ACTIVITY_IMG;
+                        }}
+                      />
+
+                      {imagesList.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => goToImage(safeImageIdx + 1)}
+                          aria-label="Next image"
+                          className="btn rounded-circle d-flex align-items-center justify-content-center border-0 ms-2 ms-md-3 flex-shrink-0"
+                          style={{
+                            width: "44px",
+                            height: "44px",
+                            backgroundColor: "rgba(255, 255, 255, 0.16)",
+                            color: "#fff",
+                          }}
+                        >
+                          <i className="fa-solid fa-chevron-right" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Activity Overview */}
                 <div className="bg-white rounded-4 border shadow-sm p-4 mb-4">
@@ -724,6 +1117,7 @@ const ActivityDetails = () => {
                           className="fa-solid fa-phone me-1"
                           style={{ color: "#F29E4C" }}
                         />
+                        {activity.countryCode}{" "}
                         {activity.contactNumber}
                       </span>
                     )}
@@ -955,9 +1349,8 @@ const ActivityDetails = () => {
                                         <button
                                           key={opt.value}
                                           type="button"
-                                          className={`act-date-day-card ${
-                                            isSelected ? "active" : ""
-                                          }`}
+                                          className={`act-date-day-card ${isSelected ? "active" : ""
+                                            }`}
                                           onClick={() => {
                                             setBookingDate(opt.value);
                                             setSelectedTimeSlot("");
@@ -1071,7 +1464,7 @@ const ActivityDetails = () => {
                     </div>
 
                     {/* Rate Type (Auto-detected from user country) */}
-                    <div className="mb-3">
+                    {/* <div className="mb-3">
                       <label className="form-label fw-semibold small text-dark mb-1">
                         {t("rateAndCurrency")}
                       </label>
@@ -1090,7 +1483,7 @@ const ActivityDetails = () => {
                           {rateType === "local" ? "MVR" : "USD ($)"}
                         </span>
                       </div>
-                    </div>
+                    </div> */}
 
                     {/* Booking Type */}
                     <div className="mb-3">
@@ -1192,6 +1585,48 @@ const ActivityDetails = () => {
                           </button>
                         )}
                       </div>
+                      {recommendedPromo &&
+                        recommendedPromo.code &&
+                        recommendedPromo.isEligibleForSubtotal !== false &&
+                        !appliedPromoCode && (
+                          <div
+                            className="d-flex align-items-center justify-content-between gap-2 rounded-3 px-2 py-2 mt-2"
+                            style={{
+                              backgroundColor: "#f0fdf4",
+                              border: "1px solid #bbf7d0",
+                            }}
+                          >
+                            <div className="small" style={{ color: "#166534", lineHeight: 1.3 }}>
+                              <i className="fa-solid fa-sparkles me-1" />
+                              <strong>Best offer:</strong> {recommendedPromo.code}
+                              {Number(recommendedPromo.estimatedSavings) > 0 && (
+                                <span>
+                                  {" "}
+                                  (Save{" "}
+                                  {summary?.currency ||
+                                    (rateType === "local" ? "MVR" : "USD")}{" "}
+                                  {recommendedPromo.estimatedSavings})
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={summaryLoading || promoApplying}
+                              className="btn btn-sm fw-semibold text-white px-2 py-1 flex-shrink-0"
+                              style={{
+                                backgroundColor: "#16a34a",
+                                fontSize: "11px",
+                                borderRadius: "8px",
+                              }}
+                              onClick={() => {
+                                setPromoCodeInput(recommendedPromo.code);
+                                handleApplyPromoCode(recommendedPromo.code);
+                              }}
+                            >
+                              Apply
+                            </button>
+                          </div>
+                        )}
                       {availablePromos.length > 0 && !appliedPromoCode && (
                         <div className="d-flex flex-wrap gap-1 mt-2">
                           {availablePromos.slice(0, 4).map((p) => {
@@ -1227,8 +1662,8 @@ const ActivityDetails = () => {
                                     isAlreadyUsed
                                       ? "Already used by you"
                                       : isExhausted
-                                      ? "Usage limit reached"
-                                      : "Click to apply promo code"
+                                        ? "Usage limit reached"
+                                        : "Click to apply promo code"
                                   }
                                   onClick={() => {
                                     setPromoCodeInput(p.code);
@@ -1240,8 +1675,8 @@ const ActivityDetails = () => {
                                   {isAlreadyUsed
                                     ? " (Used)"
                                     : isExhausted
-                                    ? " (Full)"
-                                    : ""}
+                                      ? " (Full)"
+                                      : ""}
                                 </button>
                                 <button
                                   type="button"

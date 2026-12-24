@@ -23,7 +23,7 @@ import { CurrencyProvider } from './context/CurrencyContext';
 
 function App() {
 
-  console.log("24-11-26, 11:15")
+  console.log("23-12-26, 05:54")
   return (
     <LanguageProvider>
       <CurrencyProvider>
