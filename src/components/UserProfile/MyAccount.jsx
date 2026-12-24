@@ -25,6 +25,8 @@ import {
   getMyReports,
   submitReport,
 } from "../../api/reportApi";
+import { getMyWallet, initiateWalletTopUp } from "../../api/walletApi";
+import { WALLET_BML_STORAGE_KEY } from "../WalletStatus/WalletStatus";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   useCurrency,
@@ -117,6 +119,151 @@ const MyAccount = () => {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [myReviews, setMyReviews] = useState([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+
+  // Wallet state (API #109 & #110)
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [walletCurrency, setWalletCurrency] = useState("USD");
+  const [walletTransactions, setWalletTransactions] = useState([]);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState("");
+  const [walletPage, setWalletPage] = useState(1);
+  const [walletLimit, setWalletLimit] = useState(10);
+  const [walletPagination, setWalletPagination] = useState({
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0,
+  });
+  const [showTopUpBox, setShowTopUpBox] = useState(false);
+  const [topUpAmount, setTopUpAmount] = useState("");
+  const [topUpLoading, setTopUpLoading] = useState(false);
+
+  const fetchWalletData = useCallback(
+    async (page = 1, limit = 10) => {
+      const token = getToken();
+      if (!token) return;
+      try {
+        setWalletLoading(true);
+        setWalletError("");
+        const res = await getMyWallet({ page, limit }, token);
+        if (res?.success && res?.data) {
+          const d = res.data;
+          setWalletBalance(Number(d.balance ?? 0));
+          setWalletCurrency(d.currency || (d.isLocal ? "MVR" : "USD"));
+          setWalletTransactions(
+            Array.isArray(d.transactions) ? d.transactions : []
+          );
+          const pag = d.pagination || {};
+          setWalletPagination({
+            currentPage: Number(pag.page ?? page),
+            totalPages: Number(pag.totalPages ?? 1),
+            totalItems: Number(pag.total ?? (d.transactions?.length || 0)),
+          });
+        } else {
+          setWalletError(res?.message || "Failed to load wallet.");
+        }
+      } catch (err) {
+        setWalletError(
+          err.response?.data?.message ||
+            err.message ||
+            "Unable to load wallet details."
+        );
+      } finally {
+        setWalletLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (activeTab === "wallet") {
+      fetchWalletData(walletPage, walletLimit);
+    }
+  }, [activeTab, walletPage, walletLimit, fetchWalletData]);
+
+  const handleWalletTopUp = async (e) => {
+    e.preventDefault();
+    const token = getToken();
+    if (!token) {
+      navigate("/login?redirect=%2Fwallet");
+      return;
+    }
+
+    const raw = String(topUpAmount || "").trim();
+    const num = Number(raw);
+    if (!raw || Number.isNaN(num) || num <= 0) {
+      Swal.fire({
+        icon: "warning",
+        title: "Invalid Amount",
+        text: "Please enter a valid amount greater than 0.",
+        confirmButtonColor: "#F29E4C",
+      });
+      return;
+    }
+    if (num > 50000) {
+      Swal.fire({
+        icon: "warning",
+        title: "Amount Limit Exceeded",
+        text: "Maximum top-up amount per transaction is 50,000.",
+        confirmButtonColor: "#F29E4C",
+      });
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
+      Swal.fire({
+        icon: "warning",
+        title: "Invalid Format",
+        text: "Amount can have at most 2 decimal places.",
+        confirmButtonColor: "#F29E4C",
+      });
+      return;
+    }
+
+    try {
+      setTopUpLoading(true);
+      const res = await initiateWalletTopUp(
+        {
+          amount: num,
+          redirectUrl: `${window.location.origin}/wallet-status`,
+        },
+        token
+      );
+      if (res?.success && res?.data?.paymentUrl) {
+        const sessionData = {
+          transactionId: res.data.transactionId || "",
+          amount: res.data.amount ?? num,
+          currency: res.data.currency || walletCurrency,
+        };
+        localStorage.setItem(
+          WALLET_BML_STORAGE_KEY,
+          JSON.stringify(sessionData)
+        );
+        sessionStorage.setItem(
+          WALLET_BML_STORAGE_KEY,
+          JSON.stringify(sessionData)
+        );
+        window.location.href = res.data.paymentUrl;
+        return;
+      }
+      Swal.fire({
+        icon: "error",
+        title: "Top-Up Failed",
+        text: res?.message || "Unable to initiate BML payment session.",
+        confirmButtonColor: "#F29E4C",
+      });
+    } catch (err) {
+      Swal.fire({
+        icon: "error",
+        title: "Top-Up Failed",
+        text:
+          err.response?.data?.message ||
+          err.message ||
+          "Unable to initiate wallet top-up.",
+        confirmButtonColor: "#F29E4C",
+      });
+    } finally {
+      setTopUpLoading(false);
+    }
+  };
 
   // Wishlist (Favorites) state
   const [wishlistItems, setWishlistItems] = useState([]);
@@ -2053,46 +2200,530 @@ const MyAccount = () => {
                   </>
                 )}
 
-                {/* TAB 2: Wallet */}
+                {/* TAB 2: Wallet (Dynamic - API #109 & #110) */}
                 {activeTab === "wallet" && (
                   <>
-                    <h3 className="profile-card-title">My Wallet</h3>
-                    <div className="p-4 text-center rounded-3 bg-light mb-4">
-                      <p className="text-muted mb-1">Available Balance</p>
-                      <h2 className="text-lagoon fw-bold" style={{ color: "#10312F" }}>
-                        Rs. 45,200
-                      </h2>
+                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+                      <h3 className="profile-card-title mb-0">
+                        {t("wallet", "My Wallet")}
+                      </h3>
+                      <button
+                        type="button"
+                        className="btn rounded-pill px-4 py-2 fw-semibold text-white"
+                        style={{
+                          background: showTopUpBox ? "#475569" : "#F29E4C",
+                          fontSize: "14px",
+                        }}
+                        onClick={() => setShowTopUpBox((prev) => !prev)}
+                      >
+                        <i
+                          className={`fa-solid ${
+                            showTopUpBox ? "fa-xmark" : "fa-plus"
+                          } me-2`}
+                        />
+                        {showTopUpBox ? "Close Top-Up" : "Add Money"}
+                      </button>
                     </div>
-                    <h5 className="mb-3 font-semibold text-secondary">Recent Transactions</h5>
-                    <div className="table-responsive">
-                      <table className="table table-hover">
-                        <thead className="table-light">
-                          <tr>
-                            <th>Transaction ID</th>
-                            <th>Date</th>
-                            <th>Description</th>
-                            <th>Amount</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr>
-                            <td>#TXN-84729</td>
-                            <td>15 Nov 2026</td>
-                            <td>Booking Refund - Sheraton Maldives</td>
-                            <td className="text-success">+Rs. 12,143</td>
-                            <td><span className="badge bg-success">Completed</span></td>
-                          </tr>
-                          <tr>
-                            <td>#TXN-73910</td>
-                            <td>02 Nov 2026</td>
-                            <td>Room Reservation - Sun Siyam</td>
-                            <td className="text-danger">-Rs. 18,450</td>
-                            <td><span className="badge bg-success">Paid</span></td>
-                          </tr>
-                        </tbody>
-                      </table>
+
+                    {/* Wallet Balance Hero Card */}
+                    <div
+                      className="rounded-4 p-4 p-md-4 mb-4 position-relative overflow-hidden"
+                      style={{
+                        background:
+                          "linear-gradient(135deg, #10312F 0%, #164743 58%, #1e5d56 100%)",
+                        boxShadow: "0 14px 32px rgba(16, 49, 47, 0.22)",
+                        border: "1px solid rgba(242, 158, 76, 0.25)",
+                      }}
+                    >
+                      {/* Subtle decorative glow accents */}
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: "-45px",
+                          right: "-35px",
+                          width: "160px",
+                          height: "160px",
+                          borderRadius: "50%",
+                          background: "rgba(242, 158, 76, 0.16)",
+                          pointerEvents: "none",
+                        }}
+                      />
+                      <div
+                        style={{
+                          position: "absolute",
+                          bottom: "-55px",
+                          left: "32%",
+                          width: "140px",
+                          height: "140px",
+                          borderRadius: "50%",
+                          background: "rgba(255, 255, 255, 0.05)",
+                          pointerEvents: "none",
+                        }}
+                      />
+
+                      <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 position-relative">
+                        <div>
+                          <div className="d-flex align-items-center gap-2 mb-2">
+                            <span
+                              className="d-inline-flex align-items-center justify-content-center rounded-circle"
+                              style={{
+                                width: "30px",
+                                height: "30px",
+                                background: "rgba(242, 158, 76, 0.22)",
+                                color: "#F29E4C",
+                                fontSize: "13px",
+                              }}
+                            >
+                              <i className="fa-solid fa-wallet" />
+                            </span>
+                            <span
+                              className="text-uppercase fw-semibold"
+                              style={{
+                                color: "rgba(255, 255, 255, 0.82)",
+                                fontSize: "12px",
+                                letterSpacing: "0.09em",
+                              }}
+                            >
+                              Available Balance
+                            </span>
+                          </div>
+
+                          {walletLoading && walletTransactions.length === 0 ? (
+                            <div className="py-2">
+                              <span className="spinner-border spinner-border-sm text-warning me-2" />
+                              <span style={{ color: "rgba(255, 255, 255, 0.9)" }}>
+                                Loading balance...
+                              </span>
+                            </div>
+                          ) : (
+                            <h2
+                              className="fw-bold mb-2"
+                              style={{
+                                fontSize: "2.35rem",
+                                lineHeight: 1.15,
+                                color: "#FFFFFF",
+                                letterSpacing: "-0.01em",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  color: "#F29E4C",
+                                  fontSize: "1.45rem",
+                                  fontWeight: 700,
+                                  marginRight: "8px",
+                                }}
+                              >
+                                {walletCurrency}
+                              </span>
+                              {walletBalance.toLocaleString(undefined, {
+                                minimumFractionDigits: walletBalance % 1 === 0 ? 0 : 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </h2>
+                          )}
+
+                          <div
+                            className="small"
+                            style={{ color: "rgba(255, 255, 255, 0.78)" }}
+                          >
+                            Use your wallet balance for instant Guesthouse &amp; Activity bookings.
+                          </div>
+                        </div>
+
+                        <div
+                          className="rounded-3 px-4 py-2 text-center"
+                          style={{
+                            background: "rgba(255, 255, 255, 0.1)",
+                            border: "1px solid rgba(255, 255, 255, 0.2)",
+                            backdropFilter: "blur(6px)",
+                            minWidth: "96px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: "11px",
+                              color: "rgba(255, 255, 255, 0.72)",
+                              textTransform: "uppercase",
+                              letterSpacing: "0.06em",
+                            }}
+                          >
+                            Currency
+                          </div>
+                          <div
+                            className="fw-bold"
+                            style={{ color: "#FFFFFF", fontSize: "16px" }}
+                          >
+                            {walletCurrency}
+                          </div>
+                        </div>
+                      </div>
                     </div>
+
+                    {/* Top-Up via BML Panel */}
+                    {showTopUpBox && (
+                      <form
+                        onSubmit={handleWalletTopUp}
+                        className="border rounded-4 p-4 mb-4"
+                        style={{
+                          background: "#fffaf4",
+                          borderColor: "#fed7aa",
+                        }}
+                      >
+                        <div className="d-flex align-items-center gap-2 mb-3">
+                          <div
+                            className="d-flex align-items-center justify-content-center rounded-circle"
+                            style={{
+                              width: "34px",
+                              height: "34px",
+                              background: "#F29E4C",
+                              color: "#fff",
+                            }}
+                          >
+                            <i className="fa-solid fa-building-columns" />
+                          </div>
+                          <div>
+                            <h6 className="mb-0 fw-bold" style={{ color: "#10312F" }}>
+                              Add Money via BML Connect
+                            </h6>
+                            <small className="text-muted">
+                              Balance updates automatically after BML payment verification.
+                            </small>
+                          </div>
+                        </div>
+
+                        <div className="d-flex flex-wrap gap-2 mb-3">
+                          {[500, 1000, 2000, 5000].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              className="btn btn-sm rounded-pill px-3"
+                              style={{
+                                border:
+                                  Number(topUpAmount) === preset
+                                    ? "1px solid #F29E4C"
+                                    : "1px solid #e2e8f0",
+                                background:
+                                  Number(topUpAmount) === preset
+                                    ? "#F29E4C"
+                                    : "#fff",
+                                color:
+                                  Number(topUpAmount) === preset
+                                    ? "#fff"
+                                    : "#334155",
+                                fontWeight: 600,
+                              }}
+                              onClick={() => setTopUpAmount(String(preset))}
+                            >
+                              +{walletCurrency} {preset.toLocaleString()}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="row g-2 align-items-end">
+                          <div className="col-md-7 col-12">
+                            <label
+                              htmlFor="wallet-topup-amount"
+                              className="form-label small fw-semibold text-secondary mb-1"
+                            >
+                              Enter Amount ({walletCurrency}) — Max 50,000
+                            </label>
+                            <input
+                              id="wallet-topup-amount"
+                              type="number"
+                              step="0.01"
+                              min="1"
+                              max="50000"
+                              className="form-control"
+                              placeholder="e.g. 1500"
+                              value={topUpAmount}
+                              onChange={(e) => setTopUpAmount(e.target.value)}
+                              required
+                            />
+                          </div>
+                          <div className="col-md-5 col-12">
+                            <button
+                              type="submit"
+                              className="btn w-100 text-white fw-semibold py-2"
+                              style={{ background: "#F29E4C" }}
+                              disabled={topUpLoading}
+                            >
+                              {topUpLoading ? (
+                                <>
+                                  <span
+                                    className="spinner-border spinner-border-sm me-2"
+                                    role="status"
+                                  />
+                                  Redirecting...
+                                </>
+                              ) : (
+                                <>
+                                  <i className="fa-solid fa-lock me-2" />
+                                  Pay with BML
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Error Banner */}
+                    {walletError && (
+                      <div className="alert alert-danger d-flex justify-content-between align-items-center mb-4">
+                        <span>{walletError}</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          onClick={() => fetchWalletData(walletPage, walletLimit)}
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Recent Transactions */}
+                    <div className="d-flex justify-content-between align-items-center mb-3">
+                      <h5 className="mb-0 fw-semibold text-secondary">
+                        Recent Transactions
+                      </h5>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-light border rounded-pill px-3"
+                        onClick={() => fetchWalletData(walletPage, walletLimit)}
+                        disabled={walletLoading}
+                      >
+                        <i
+                          className={`fa-solid fa-rotate ${
+                            walletLoading ? "fa-spin" : ""
+                          } me-1`}
+                        />
+                        Refresh
+                      </button>
+                    </div>
+
+                    {walletLoading ? (
+                      <div className="text-center py-5">
+                        <div className="spinner-border text-warning mb-2" role="status">
+                          <span className="visually-hidden">Loading...</span>
+                        </div>
+                        <p className="text-muted small mb-0">
+                          Loading wallet transactions...
+                        </p>
+                      </div>
+                    ) : walletTransactions.length === 0 ? (
+                      <div className="text-center p-5 bg-light rounded-4 border">
+                        <i className="fa-solid fa-receipt fs-2 text-muted mb-2 d-block" />
+                        <h6 className="fw-bold mb-1" style={{ color: "#10312F" }}>
+                          No Transactions Yet
+                        </h6>
+                        <p className="text-muted small mb-0">
+                          Your wallet top-ups, booking payments, and refunds will appear here.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <div
+                          className="table-responsive rounded-4 border bg-white"
+                          style={{
+                            borderColor: "#e2e8f0",
+                            boxShadow: "0 4px 16px rgba(15, 23, 42, 0.04)",
+                          }}
+                        >
+                          <table className="table table-hover align-middle mb-0">
+                            <thead style={{ background: "#F6F1E8" }}>
+                              <tr style={{ color: "#10312F", fontSize: "13px" }}>
+                                <th className="py-3 px-3 fw-bold border-0">Transaction ID</th>
+                                <th className="py-3 px-3 fw-bold border-0">Date</th>
+                                <th className="py-3 px-3 fw-bold border-0">Description</th>
+                                <th className="py-3 px-3 fw-bold border-0 text-end">Amount</th>
+                                <th className="py-3 px-3 fw-bold border-0 text-center">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {walletTransactions.map((tx, idx) => {
+                                const txId = tx.transactionId || tx.id || tx._id || `tx-${idx}`;
+                                const isCredit =
+                                  String(tx.rawType || tx.type || "").toLowerCase() ===
+                                  "credit";
+                                const txCurrency = tx.currency || walletCurrency;
+                                const txAmount = Number(tx.amount ?? 0);
+                                const statusLabel = tx.status || "Completed";
+                                const statusLower = String(statusLabel).toLowerCase();
+                                const badgeStyle =
+                                  statusLower === "completed" || statusLower === "paid"
+                                    ? {
+                                        background: "#ecfdf5",
+                                        color: "#047857",
+                                        border: "1px solid #a7f3d0",
+                                      }
+                                    : statusLower === "pending"
+                                    ? {
+                                        background: "#fffbeb",
+                                        color: "#b45309",
+                                        border: "1px solid #fde68a",
+                                      }
+                                    : {
+                                        background: "#fef2f2",
+                                        color: "#b91c1c",
+                                        border: "1px solid #fecaca",
+                                      };
+
+                                return (
+                                  <tr key={txId} style={{ borderColor: "#f1f5f9" }}>
+                                    <td
+                                      className="py-3 px-3 fw-semibold small text-nowrap"
+                                      style={{ color: "#1e293b" }}
+                                    >
+                                      #{txId}
+                                    </td>
+                                    <td className="py-3 px-3 small text-muted text-nowrap">
+                                      {tx.displayDate || tx.date || "-"}
+                                    </td>
+                                    <td className="py-3 px-3 small" style={{ color: "#334155" }}>
+                                      <span
+                                        className="d-inline-flex align-items-center justify-content-center rounded-circle me-2"
+                                        style={{
+                                          width: "24px",
+                                          height: "24px",
+                                          fontSize: "10px",
+                                          background: isCredit ? "#ecfdf5" : "#fef2f2",
+                                          color: isCredit ? "#059669" : "#dc2626",
+                                        }}
+                                      >
+                                        <i
+                                          className={`fa-solid ${
+                                            isCredit ? "fa-arrow-down" : "fa-arrow-up"
+                                          }`}
+                                        />
+                                      </span>
+                                      {tx.description ||
+                                        (isCredit ? "Wallet Credit" : "Wallet Debit")}
+                                    </td>
+                                    <td
+                                      className="py-3 px-3 text-end fw-bold text-nowrap"
+                                      style={{
+                                        color: isCredit ? "#059669" : "#dc2626",
+                                        fontSize: "14px",
+                                      }}
+                                    >
+                                      {isCredit ? "+" : "-"}
+                                      {txCurrency}{" "}
+                                      {txAmount.toLocaleString(undefined, {
+                                        minimumFractionDigits: txAmount % 1 === 0 ? 0 : 2,
+                                        maximumFractionDigits: 2,
+                                      })}
+                                    </td>
+                                    <td className="py-3 px-3 text-center">
+                                      <span
+                                        className="badge rounded-pill px-3 py-1 fw-semibold text-capitalize"
+                                        style={{
+                                          ...badgeStyle,
+                                          fontSize: "11.5px",
+                                        }}
+                                      >
+                                        {statusLabel}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Wallet Pagination */}
+                        <div className="booking-pagination-bar mt-3">
+                          <div className="booking-pagination-meta">
+                            <span className="booking-pagination-info">
+                              {t("showingPage")} {walletPagination.currentPage}{" "}
+                              {t("of")} {walletPagination.totalPages} (
+                              {walletPagination.totalItems} {t("total")})
+                            </span>
+                            <div className="pagination-limit-wrap">
+                              <label
+                                htmlFor="wallet-limit-select"
+                                className="pagination-limit-label"
+                              >
+                                {t("perPage")}
+                              </label>
+                              <select
+                                id="wallet-limit-select"
+                                className="pagination-limit-select"
+                                value={walletLimit}
+                                onChange={(e) => {
+                                  setWalletLimit(Number(e.target.value));
+                                  setWalletPage(1);
+                                }}
+                              >
+                                {[4, 6, 10, 20].map((num) => (
+                                  <option key={num} value={num}>
+                                    {num}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          {walletPagination.totalPages > 1 && (
+                            <div className="booking-page-controls">
+                              <button
+                                type="button"
+                                className="booking-page-btn"
+                                disabled={
+                                  walletPagination.currentPage <= 1 || walletLoading
+                                }
+                                onClick={() =>
+                                  setWalletPage((prev) => Math.max(1, prev - 1))
+                                }
+                              >
+                                <i className="fa-solid fa-chevron-left" />
+                              </button>
+                              {getVisiblePageNumbers(
+                                walletPagination.currentPage,
+                                walletPagination.totalPages
+                              ).map((pageNum, idx, arr) => {
+                                const prevNum = arr[idx - 1];
+                                const showGap = prevNum && pageNum - prevNum > 1;
+                                return (
+                                  <React.Fragment key={pageNum}>
+                                    {showGap && (
+                                      <span className="px-1 text-muted">...</span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className={`booking-page-btn ${
+                                        walletPagination.currentPage === pageNum
+                                          ? "active"
+                                          : ""
+                                      }`}
+                                      onClick={() => setWalletPage(pageNum)}
+                                      disabled={walletLoading}
+                                    >
+                                      {pageNum}
+                                    </button>
+                                  </React.Fragment>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                className="booking-page-btn"
+                                disabled={
+                                  walletPagination.currentPage >=
+                                    walletPagination.totalPages || walletLoading
+                                }
+                                onClick={() =>
+                                  setWalletPage((prev) =>
+                                    Math.min(walletPagination.totalPages, prev + 1)
+                                  )
+                                }
+                              >
+                                <i className="fa-solid fa-chevron-right" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </>
                 )}
 

@@ -15,6 +15,8 @@ export const getApiUrl = (endpoint) => {
 export const API_ENDPOINTS = {
   REGISTER: getApiUrl("/api/userAuth/register"),
   LOGIN: getApiUrl("/api/userAuth/login"),
+  LOGIN_PHONE_SEND_OTP: getApiUrl("/api/userAuth/login-phone/send-otp"),
+  LOGIN_PHONE_VERIFY_OTP: getApiUrl("/api/userAuth/login-phone/verify-otp"),
   FORGOT_PASSWORD: getApiUrl("/api/userAuth/forgot-password"),
   VERIFY_OTP: getApiUrl("/api/userAuth/verify-otp"),
   RESET_PASSWORD: getApiUrl("/api/userAuth/reset-password"),

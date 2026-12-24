@@ -170,6 +170,7 @@ const ActivityDetails = () => {
 
   // API #60 Create Booking state
   const [submitting, setSubmitting] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState("bml");
 
   const todayStr = new Date().toISOString().split("T")[0];
 
@@ -556,7 +557,7 @@ const ActivityDetails = () => {
           bookingType,
           rateType,
           numberOfPeople: Number(numberOfPeople),
-          paymentMethod: "bml",
+          paymentMethod,
           ...(appliedPromoCode ? { promoCode: appliedPromoCode } : {}),
           ...(specialRequests.trim()
             ? { specialRequests: specialRequests.trim() }
@@ -1796,21 +1797,72 @@ const ActivityDetails = () => {
                         {t("signInToBookBml")}
                       </button>
                     ) : (
-                      <button
-                        type="submit"
-                        disabled={
-                          submitting ||
-                          !bookingDate ||
-                          !selectedTimeSlot ||
-                          Boolean(summaryError)
-                        }
-                        className="btn w-100 text-white rounded-pill py-2 fw-bold"
-                        style={{ backgroundColor: "#F29E4C" }}
-                      >
-                        {submitting
-                          ? t("processingBmlPayment")
-                          : t("payWithBmlAndBook")}
-                      </button>
+                      <>
+                        <div className="mb-3">
+                          <label className="form-label small fw-semibold text-secondary mb-2 d-block">
+                            Payment Method
+                          </label>
+                          <div className="d-flex gap-2">
+                            <button
+                              type="button"
+                              className="btn btn-sm flex-fill rounded-pill py-2 fw-semibold"
+                              style={{
+                                border:
+                                  paymentMethod === "bml"
+                                    ? "1.5px solid #F29E4C"
+                                    : "1px solid #cbd5e1",
+                                backgroundColor:
+                                  paymentMethod === "bml" ? "#fff7ed" : "#fff",
+                                color:
+                                  paymentMethod === "bml" ? "#ea580c" : "#475569",
+                              }}
+                              onClick={() => setPaymentMethod("bml")}
+                            >
+                              <i className="fa-solid fa-building-columns me-1" /> BML Pay
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm flex-fill rounded-pill py-2 fw-semibold"
+                              style={{
+                                border:
+                                  paymentMethod === "wallet"
+                                    ? "1.5px solid #10312F"
+                                    : "1px solid #cbd5e1",
+                                backgroundColor:
+                                  paymentMethod === "wallet" ? "#ecfdf5" : "#fff",
+                                color:
+                                  paymentMethod === "wallet" ? "#10312F" : "#475569",
+                              }}
+                              onClick={() => setPaymentMethod("wallet")}
+                            >
+                              <i className="fa-solid fa-wallet me-1" /> Wallet
+                            </button>
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={
+                            submitting ||
+                            !bookingDate ||
+                            !selectedTimeSlot ||
+                            Boolean(summaryError)
+                          }
+                          className="btn w-100 text-white rounded-pill py-2 fw-bold"
+                          style={{
+                            backgroundColor:
+                              paymentMethod === "wallet" ? "#10312F" : "#F29E4C",
+                          }}
+                        >
+                          {submitting
+                            ? paymentMethod === "wallet"
+                              ? "Paying via Wallet..."
+                              : t("processingBmlPayment")
+                            : paymentMethod === "wallet"
+                            ? "Pay with Wallet & Book"
+                            : t("payWithBmlAndBook")}
+                        </button>
+                      </>
                     )}
                   </form>
                 </div>

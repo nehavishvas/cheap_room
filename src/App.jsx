@@ -16,6 +16,7 @@ import PrivacyPolicy from './components/CMS pages/PrivacyPolicy';
 import TermAndConditions from './components/CMS pages/TermAndConditions';
 import MyAccount from './components/UserProfile/MyAccount';
 import BookingStatus from './components/BookingStatus/BookingStatus';
+import WalletStatus from './components/WalletStatus/WalletStatus';
 import Activities from './components/Activities/Activities';
 import ActivityDetails from './components/Activities/ActivityDetails';
 import { LanguageProvider } from './context/LanguageContext';
@@ -50,6 +51,7 @@ function App() {
           <Route path='/reviews' element={<MyAccount />} />
           <Route path='/notifications' element={<MyAccount />} />
           <Route path='/booking-status' element={<BookingStatus />} />
+          <Route path='/wallet-status' element={<WalletStatus />} />
           <Route path='/activities' element={<Activities />} />
           <Route path='/activity-details' element={<ActivityDetails />} />
         </Routes>
